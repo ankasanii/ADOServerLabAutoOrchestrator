@@ -733,6 +733,9 @@ function Invoke-GuestSetup {
         $state.Status = 'Running'; $state.LastError = ''
         Initialize-SetupPorts -Plan $state
         if ($state.Components -ne 'SqlOnly') {
+            if ($state.Version -eq '2020.0.2') {
+                Write-Warning (Get-SetupPatchCatalog -Version $state.Version | Where-Object Number -eq '6').Notes
+            }
             $ports = Get-SetupPorts -Plan $state
             Write-SetupProgress -Work $work -Message "Saved TCP ports: HTTPS=$($ports.Https), Git SSH=$($ports.Ssh), SMTP=$($ports.Smtp), mail UI=$($ports.MailUi)."
         }
@@ -791,6 +794,13 @@ function Invoke-GuestSetup {
         Unregister-ScheduledTask -TaskName 'AdoServerLabAutoOrchestrator-Resume' -Confirm:$false
         Write-Host "COMPLETED: $($state.Components), $($state.Version). No backups or VM images were created."
         if ($state.Components -ne 'SqlOnly') {
+            if (($state.Version -eq '2020.0.1' -and $state.PatchSelection -ne 'Skip' -and [int]$state.PatchSelection -ge 2) -or
+                ($state.Version -eq '2020.1.1' -and $state.PatchSelection -eq '4')) {
+                Write-Warning (Get-SelectedSetupPatch -Plan $state).Notes
+            }
+            if ($state.Version -eq '2020.0.2') {
+                Write-Warning (Get-SetupPatchCatalog -Version $state.Version | Where-Object Number -eq '6').Notes
+            }
             $ports = Get-SetupPorts -Plan $state
             Write-Host "DevOps: $(Get-SetupDevOpsUrl -Plan $state)/DefaultCollection"
             Write-Host "DevOps Git SSH port: $($ports.Ssh)"

@@ -11,6 +11,26 @@ if ($links.Count -ne @($links.Url | Select-Object -Unique).Count -or
     -not @($links | Where-Object Source -like '*2020 Patch 10*').Count) {
     throw 'Discovery must deduplicate release links and include worker literals and the manual-only patch archive.'
 }
+foreach ($rtw in @('2020-RTW', '2022-RTW')) {
+    $rtwLinks = @($links | Where-Object Source -like "*$rtw*")
+    $expectedCount = if ($rtw -eq '2020-RTW') { 5 } else { 6 }
+    if ($rtwLinks.Count -ne $expectedCount) { throw 'Download discovery must automatically include RTW media, SQL and every RTW patch.' }
+}
+foreach ($serviced in @('2020.0.2', '2022.0.1')) {
+    $count = if ($serviced -eq '2020.0.2') { 8 } else { 7 }
+    if (@($links | Where-Object Source -like "*$serviced*").Count -ne $count) {
+        throw 'Download discovery must include all serviced-base media/patch URLs, including manual-only Patch 6.'
+    }
+    if (@($links | Where-Object Source -like '*2020.0.1*').Count -ne 11) {
+        throw 'Download discovery must include 2020.0.1 media, SQL and all nine patches.'
+    }
+}
+foreach ($version in @('2020.1', '2020.1.1')) {
+    $count = if ($version -eq '2020.1') { 4 } else { 6 }
+    if (@($links | Where-Object Source -match ('(^|; )' + [regex]::Escape($version) + ' ')).Count -ne $count) {
+        throw 'Download discovery must include each Update 1 servicing release media, SQL and its exact patch catalog.'
+    }
+}
 foreach ($scenario in @('Success', 'Redirect', 'Fallback', 'Missing', 'Html', 'Downgrade', 'Loop', 'Timeout', 'Network', 'InvalidUri', 'Unexpected')) {
     & {
         $script:requestCount = 0

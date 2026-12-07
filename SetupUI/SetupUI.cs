@@ -255,7 +255,11 @@ namespace AdoServerLabAutoOrchestrator
                     if (release == null) throw new InvalidDataException("Invalid release metadata.");
                     var key = Text(release, "Version");
                     releases.Add(key, release);
-                    string label = key == "2022.1" ? "2022 Update 1" : key == "2022" ? "2022 Update 2" :
+                    string label = key == "2020-RTW" ? "2020 RTW (original)" : key == "2020" ? "2020 Update 1.2" :
+                        key == "2020.0.1" ? "2020.0.1 (serviced base)" : key == "2020.0.2" ? "2020.0.2 (serviced base)" :
+                        key == "2020.1" ? "2020 Update 1 (2020.1)" : key == "2020.1.1" ? "2020 Update 1.1 (2020.1.1)" :
+                        key == "2022.0.1" ? "2022.0.1 (serviced base)" :
+                        key == "2022-RTW" ? "2022 RTW (original)" : key == "2022.1" ? "2022 Update 1" : key == "2022" ? "2022 Update 2" :
                         key == "26H2-RC" ? "26H2 RC (preview / lab)" : key;
                     version.Items.Add(new Choice(key, "DevOps " + label + " / SQL " + Text(release, "SqlYear") +
                         (Flag(release, "Supported") ? "" : " (not supported on this OS)")));
@@ -315,6 +319,12 @@ namespace AdoServerLabAutoOrchestrator
                 AddNotice("CAUTION - Security patches skipped", "Skipping patches can leave security fixes missing.", NoticeWarning);
             if (Value(version) == "2022.1")
                 AddNotice("CAUTION - Older Update 1 release", "Older Update 1 release for controlled lab reproduction; later Update 2 security fixes are not included.", NoticeWarning);
+            if (Value(version) == "2020.1" || Value(version) == "2020.1.1")
+                AddNotice("CAUTION - Older Update 1 servicing branch", "Isolated lab reproduction only; later release/security fixes are not included. Only patches for the exact selected version apply.", NoticeWarning);
+            if (Value(version) == "2020-RTW" || Value(version) == "2022-RTW")
+                AddNotice("CAUTION - Original RTW release", "Isolated lab reproduction only. Even the latest RTW patch lacks later release/security fixes. Only RTW-specific patches apply; choose Skip for an unpatched RTW reproduction.", NoticeWarning);
+            if (Value(version) == "2020.0.1" || Value(version) == "2020.0.2" || Value(version) == "2022.0.1")
+                AddNotice("CAUTION - Older serviced base release", "Isolated lab reproduction only. Not the original RTW binaries; later Update 1/Update 2 security fixes are not included.", NoticeWarning);
             if (legacySsms)
                 AddNotice("CAUTION - Windows 10 limitations", "Windows 10 uses archived SSMS 20.2.1, not SSMS 22; review security requirements. SMTP capture is unavailable because its .NET 10 runtime does not support every Windows 10 lab version.", NoticeWarning);
             if (clientOs)
@@ -328,11 +338,18 @@ namespace AdoServerLabAutoOrchestrator
             }
             if (found)
             {
+                string selectedPatch = Value(patch);
+                if (selectedPatch == "Latest" && release.ContainsKey("LatestPatchNumber"))
+                    selectedPatch = Text(release, "LatestPatchNumber");
                 foreach (Dictionary<string, object> item in (IEnumerable)release["Patches"])
-                    if (Text(item, "Number") == Value(patch) && !String.IsNullOrWhiteSpace(Text(item, "Notes")))
+                {
+                    if (Text(item, "Number") == selectedPatch && !String.IsNullOrWhiteSpace(Text(item, "Notes")))
                         AddNotice("CAUTION - Selected patch", Text(item, "Notes"), NoticeWarning);
+                    if (Value(version) == "2020.0.2" && Value(components) != "SqlOnly" && !Flag(item, "Installable"))
+                        AddNotice("MANUAL STEPS REQUIRED - Patch " + Text(item, "Number"), Text(item, "Notes"), NoticeWarning);
+                }
             }
-            AddNotice("INFO - Patch selection", "Only supported executable patches are offered. 2020 Patch 10 requires manual task uploads and is excluded.", NoticeInfo);
+            AddNotice("INFO - Patch selection", "Only supported executable patches are offered. 2020.1.2 Patch 10 and 2020.0.2 Patch 6 require manual task uploads and are excluded.", NoticeInfo);
         }
 
         private void AddNotice(string title, string message, Brush accent)
