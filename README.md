@@ -64,15 +64,59 @@ remain failures. The standalone script still returns a nonzero exit code for
 unavailable links. This workflow does not gate the build/release workflow;
 branch protection can independently require its check.
 
-| CLI version | Azure DevOps Server option | SQL pairing for a fresh local installation |
-|---|---|---|
-| `2020` | 2020 | SQL Server 2019 Developer |
-| `2022.1` | 2022 Update 1 | SQL Server 2022 Developer |
-| `2022` | 2022 Update 2 | SQL Server 2022 Developer |
-| `25H2` | 25H2 | SQL Server 2025 Enterprise Developer |
-| `26H2-RC` | 26H2 RC, opt-in preview | SQL Server 2025 Enterprise Developer |
+| CLI version | Azure DevOps Server option | SQL pairing for a fresh local installation | Patch catalog / Latest |
+|---|---|---|---|
+| `2020-RTW` | 2020 RTW (original release) | SQL Server 2019 Developer | 1-3 / 3 |
+| `2020.0.1` | 2020.0.1 (serviced base release) | SQL Server 2019 Developer | 1-9 / 9 |
+| `2020.0.2` | 2020.0.2 (serviced base release) | SQL Server 2019 Developer | 1-6; 6 manual-only / 5 |
+| `2020.1` | 2020 Update 1 | SQL Server 2019 Developer | 1-2 / 2 |
+| `2020.1.1` | 2020 Update 1.1 | SQL Server 2019 Developer | 1-4 / 4 |
+| `2020` | 2020 Update 1.2 (2020.1.2) | SQL Server 2019 Developer | 1-19; 10 manual-only / 19 |
+| `2022-RTW` | 2022 RTW (original release) | SQL Server 2022 Developer | 1-4 / 4 |
+| `2022.0.1` | 2022.0.1 (serviced base release) | SQL Server 2022 Developer | 1-5 / 5 |
+| `2022.1` | 2022 Update 1 | SQL Server 2022 Developer | 1-4 / 4 |
+| `2022` | 2022 Update 2 | SQL Server 2022 Developer | 1-12 / 12 |
+| `25H2` | 25H2 | SQL Server 2025 Enterprise Developer | 1-9 / 9 |
+| `26H2-RC` | 26H2 RC, opt-in preview | SQL Server 2025 Enterprise Developer | None / Skip |
+
+Catalog coverage was checked against Microsoft's
+[download table](https://learn.microsoft.com/en-us/azure/devops/server/download/azuredevopsserver)
+and release notes on December 7, 2026: 12 choices and 77 patch entries
+(75 executable, two manual-only). Coverage is full Server stable releases from
+2020 onward plus the current 26H2 RC, not Express editions, historical previews
+or superseded media revisions. The
+[2022 RTW/0.1](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2022),
+[Update 1](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2022u1)
+and [Update 2](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2022u2)
+pages have no additional stable versions or patch numbers missing from this
+catalog. Update 2 Patch 6 remains listed, but its download currently fails.
+Catalog inclusion does not guarantee availability or completion of manual steps.
 
 `25H2` is the stable default where supported. The RC is a separate disposable-lab option, has no standalone patches in the included catalog, and must not use 25H2 patches.
+
+The RTW options are for isolated reproduction on the original release, with
+optional RTW-specific patches: 2020 patches 1-3 and 2022 patches 1-4.
+Choose `Skip` for unpatched RTW; `Latest` means the latest patch in that RTW
+catalog, not a later update release. Even patched RTW lacks later security fixes.
+Existing `2020` and `2022` options retain their previous media and patch catalogs.
+
+The separate **2020.1** and **2020.1.1** options install Update 1 and Update 1.1
+with their own patches 1-2 and 1-4 respectively; `Skip` retains their unpatched
+media. `Latest` selects 2 or 4, not a patch from 2020.1.2. For 2020.1.1 Patch 4,
+conditional Search/Elasticsearch updates are not performed or verified;
+selection notes, completion warnings and saved-plan summaries retain that notice.
+See the [2020 Update 1 release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020u1).
+
+The separate serviced-base options offer **2020.0.1 patches 1-9**,
+**2022.0.1 patches 1-5** and **2020.0.2 patches 1-6**.
+2020.0.1 `Latest` selects Patch 9; manual task updates and conditional Search
+steps are documented separately and are not performed or verified by setup.
+For 2020.0.2, only patches 1-5 are executable;
+`Latest` selects 5. Patch 6 requires manual task uploads and agent/pipeline
+prerequisites: it is listed with instructions but cannot be selected as an
+automatic patch. The CLI/UI continue to show that Patch 6 was **not applied or
+verified**, even when automated setup completes. See the
+[manual-step guidance](GuestSetup/README.md#serviced-base-releases-and-manual-patch-6).
 
 Operating-system support depends on the selected release. See the [supported OS matrix and restrictions](GuestSetup/README.md#supported-os-validation) before preparing a VM; these are the automation's selected pairings, not every combination supported by Microsoft.
 

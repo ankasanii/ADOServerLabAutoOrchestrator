@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
-    [ValidateSet('2020', '2022.1', '2022', '25H2', '26H2-RC')][string]$Version,
+    [ValidateSet('2020-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2020', '2022-RTW', '2022.0.1', '2022.1', '2022', '25H2', '26H2-RC')][string]$Version,
     [ValidateSet('Both', 'SqlOnly', 'DevOpsOnly')][string]$Components,
     [string]$DomainName,
     [ValidateSet('Domain', 'Workgroup')][string]$JoinMode = 'Domain',
@@ -23,7 +23,7 @@ $workerSource = Join-Path $PSScriptRoot 'Resume-Setup.ps1'
 . $workerSource
 if ($ListPatches) {
     if ($Resume -or $CancelResume -or $ValidateOnly) { throw 'Use -ListPatches separately from other setup modes.' }
-    if (-not $Version) { $Version = Read-SetupChoice -Prompt 'Patch catalog version: 2020, 2022.1 (Update 1), 2022 (Update 2), 25H2 or 26H2-RC' -Choices @('2020', '2022.1', '2022', '25H2', '26H2-RC') -Default '25H2' }
+    if (-not $Version) { $Version = Read-SetupChoice -Prompt 'Patch catalog version: 2020-RTW, 2020.0.1, 2020.0.2, 2020.1, 2020.1.1, 2020 (2020.1.2), 2022-RTW, 2022.0.1, 2022.1 (Update 1), 2022 (Update 2), 25H2 or 26H2-RC' -Choices @('2020-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2020', '2022-RTW', '2022.0.1', '2022.1', '2022', '25H2', '26H2-RC') -Default '25H2' }
     if ($Version -eq '26H2-RC') { Write-Warning '26H2 RC has no standalone patches in this catalog. 25H2 patches must not be used.' }
     Get-SetupPatchCatalog -Version $Version | Format-Table Number, Url, Notes -Wrap -AutoSize
     return
@@ -90,14 +90,20 @@ if ($computer.DomainRole -ge 4) { throw 'Domain controllers are not supported.' 
 if ($JoinMode -eq 'Domain' -and -not $computer.PartOfDomain) { throw 'Domain mode requires an already AD-domain-joined VM. Microsoft Entra ID join or company sign-in alone is not sufficient. For a non-AD-domain-joined VM, select -JoinMode Workgroup and run as an organization-approved local administrator with a password, not a PIN. This script does not change domain membership.' }
 if ($JoinMode -eq 'Workgroup' -and $computer.PartOfDomain) { throw 'Workgroup mode requires a non-domain-joined VM. This script does not change domain membership.' }
 $os = Get-CimInstance Win32_OperatingSystem
-if (-not $Version) { $Version = Read-SetupChoice -Prompt 'DevOps version: 2020, 2022.1 (Update 1), 2022 (Update 2), 25H2 or 26H2-RC' -Choices @('2020', '2022.1', '2022', '25H2', '26H2-RC') -Default '25H2' }
+if (-not $Version) { $Version = Read-SetupChoice -Prompt 'DevOps version: 2020-RTW, 2020.0.1, 2020.0.2, 2020.1, 2020.1.1, 2020 (2020.1.2), 2022-RTW, 2022.0.1, 2022.1 (Update 1), 2022 (Update 2), 25H2 or 26H2-RC' -Choices @('2020-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2020', '2022-RTW', '2022.0.1', '2022.1', '2022', '25H2', '26H2-RC') -Default '25H2' }
 Assert-SetupOperatingSystem -Version $Version -Os $os -AllowUnsupportedOs:$AllowUnsupportedOs
+if ($Version -in @('2020-RTW', '2022-RTW')) { Write-Warning 'Original RTW release for isolated lab reproduction only. Even its latest RTW patch lacks later release/security fixes. Update-branch patches must not be used. Choose Patch Skip only when an unpatched RTW reproduction is required.' }
+if ($Version -in @('2020.0.1', '2020.0.2', '2022.0.1')) { Write-Warning 'Older serviced base release for isolated lab reproduction only; later Update 1/Update 2 security fixes are not included.' }
 if ($Version -eq '2022.1') { Write-Warning '2022.1 is older Update 1, for controlled lab reproduction. Update 2 patches and later security fixes are not included.' }
+if ($Version -in @('2020.1', '2020.1.1')) { Write-Warning 'Older 2020 Update 1 servicing branch for isolated lab reproduction only; later release/security fixes are not included. Use only patches for the exact selected version.' }
 if ($Version -eq '26H2-RC') { Write-Warning '26H2 is a Release Candidate, not the final release. Use a disposable test deployment. This workflow supports fresh setup only, not RC-to-final upgrades.' }
 if (-not $Components) { $Components = Read-SetupChoice -Prompt 'Install Both, SqlOnly, or DevOpsOnly' -Choices @('Both', 'SqlOnly', 'DevOpsOnly') -Default 'Both' }
+if ($Version -eq '2020.0.2' -and $Components -ne 'SqlOnly') {
+    Write-Warning (Get-SetupPatchCatalog -Version $Version | Where-Object Number -eq '6').Notes
+}
 if ($os.ProductType -eq 1) {
     Write-Warning 'Client Windows installation is for evaluation/personal use only. Azure DevOps Server Proxy is not supported. Review Windows lifecycle, ESU and security requirements.'
-    if ($Version -eq '2020') { Write-Warning 'Windows 10 uses archived SSMS 20.2.1 instead of SSMS 22; older Windows/SSMS versions can lack current security fixes.' }
+    if ($Version -in @('2020', '2020-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1')) { Write-Warning 'Windows 10 uses archived SSMS 20.2.1 instead of SSMS 22; older Windows/SSMS versions can lack current security fixes.' }
     if ($Components -ne 'SqlOnly') { Get-SetupClientIisFeatures -Os $os | Out-Null }
 }
 if ($JoinMode -eq 'Workgroup') {

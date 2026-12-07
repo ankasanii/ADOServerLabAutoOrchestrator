@@ -235,6 +235,59 @@ if ($errors.Count -or $strings.Count -ne 1 -or $strings[0].Value -cne $unsafe) {
         if ($rcCommand -notlike "* -Version '26H2-RC'*" -or $rcCommand -notlike "* -Patch 'Skip'*") { throw 'RC launch command must preserve the separate release and Skip patch.' }
         $type.GetField('components', $flags).GetValue($window).SelectedIndex = 1
         if ($patchControl.SelectedIndex -ne 0 -or $patchControl.SelectedItem.Value -ne 'Skip') { throw 'RC SQL-only must keep its single valid patch selection.' }
+        $type.GetField('components', $flags).GetValue($window).SelectedIndex = 0
+        foreach ($rtw in @('2020-RTW', '2022-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2022.0.1')) {
+            $latestNumber = switch ($rtw) { '2020.0.1' { '9' }; '2020.1' { '2' }; '2020.1.1' { '4' }; default { '1' } }
+            $rtwPatch = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+            $rtwPatch.Add('Number', '1'); $rtwPatch.Add('Installable', $true); $rtwPatch.Add('Notes', 'RTW fixture patch')
+            $rtwPatches = [Collections.Generic.List[Collections.Generic.Dictionary[string,object]]]::new()
+            $rtwPatches.Add($rtwPatch)
+            if ($latestNumber -ne '1') {
+                $latestPatch = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+                $latestPatch.Add('Number', $latestNumber); $latestPatch.Add('Installable', $true)
+                $latestNotes = switch ($rtw) {
+                    '2020.0.1' { 'Manual task uploads and conditional Search steps NOT performed/verified.' }
+                    '2020.1.1' { 'Conditional Search/Elasticsearch steps NOT performed/verified.' }
+                    default { 'Update 1 fixture patch' }
+                }
+                $latestPatch.Add('Notes', $latestNotes)
+                $rtwPatches.Add($latestPatch)
+            }
+            if ($rtw -eq '2020.0.2') {
+                $manualPatch = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+                $manualPatch.Add('Number', '6'); $manualPatch.Add('Installable', $false)
+                $manualPatch.Add('Notes', 'Manual task uploads; not automatically applied.')
+                $rtwPatches.Add($manualPatch)
+            }
+            $rtwRelease = New-Object 'System.Collections.Generic.Dictionary[string,object]'
+            $rtwRelease.Add('Supported', $true); $rtwRelease.Add('CanOverrideOs', $false); $rtwRelease.Add('Patches', $rtwPatches)
+            $rtwRelease.Add('LatestPatchNumber', $latestNumber)
+            $type.GetField('releases', $flags).GetValue($window).Add($rtw, $rtwRelease)
+            $index = $versions.Items.Add([Activator]::CreateInstance($assembly.GetType('AdoServerLabAutoOrchestrator.Choice'), @($rtw, "DevOps $rtw")))
+            $versions.SelectedIndex = $index
+            $notice = if ($rtw -like '*-RTW') { '*Original RTW release*' }
+                elseif ($rtw -in @('2020.1', '2020.1.1')) { '*Older Update 1 servicing branch*' }
+                else { '*Older serviced base release*' }
+            $expectedItems = if ($latestNumber -ne '1') { 4 } else { 3 }
+            if (-not $patchControl.IsEnabled -or $patchControl.Items.Count -ne $expectedItems -or
+                (Get-NoticeText) -notlike $notice) { throw 'Base-release UI must offer only its executable patches and show the older-release warning.' }
+            if ($rtw -eq '2020.0.2' -and (Get-NoticeText) -notlike '*MANUAL STEPS REQUIRED - Patch 6*') {
+                throw 'Manual-only Patch 6 must be explained without making it an automatic selection.'
+            }
+            $patchControl.SelectedIndex = 2
+            if ($latestNumber -ne '1') {
+                $patchControl.SelectedIndex = 0
+                if ($rtw -in @('2020.0.1', '2020.1.1') -and (Get-NoticeText) -notlike '*Search*NOT performed/verified*') {
+                    throw 'Latest must resolve to its concrete patch when showing manual-step warnings.'
+                }
+                $patchControl.SelectedIndex = 3
+            }
+            $rtwCommand = $buildCommand.Invoke($window, @($false))
+            $expectedPatch = $latestNumber
+            if ($rtwCommand -notlike "* -Version '$rtw'*" -or $rtwCommand -notlike "* -Patch '$expectedPatch'*") {
+                throw 'RTW launcher command must preserve the separate release and selected patch.'
+            }
+        }
     }
     finally { $window.Close() }
 }
@@ -424,10 +477,10 @@ foreach ($name in @('Setup-Server.ps1', 'Resume-Setup.ps1', 'Setup-Releases.psm1
 }
 & {
     foreach ($case in @(
-        @{ Build = 17134; Sku = 4; Type = 1; Expected = '2020' },
+        @{ Build = 17134; Sku = 4; Type = 1; Expected = '2020-RTW,2020.0.1,2020.0.2,2020.1,2020.1.1,2020' },
         @{ Build = 17134; Sku = 48; Type = 1; Expected = '' },
-        @{ Build = 19045; Sku = 48; Type = 1; Expected = '2020' },
-        @{ Build = 26100; Sku = 48; Type = 1; Expected = '2022.1,2022,26H2-RC,25H2' },
+        @{ Build = 19045; Sku = 48; Type = 1; Expected = '2020-RTW,2020.0.1,2020.0.2,2020.1,2020.1.1,2020' },
+        @{ Build = 26100; Sku = 48; Type = 1; Expected = '2022-RTW,2022.0.1,2022.1,2022,26H2-RC,25H2' },
         @{ Build = 26300; Sku = 4; Type = 1; Expected = '' },
         @{ Build = 26100; Sku = 101; Type = 1; Expected = '' },
         @{ Build = 26100; Sku = 7; Type = 3; Expected = '26H2-RC,25H2' },
@@ -447,9 +500,37 @@ foreach ($name in @('Setup-Server.ps1', 'Resume-Setup.ps1', 'Setup-Releases.psm1
             }
         }
         $data = & (Join-Path $PSScriptRoot 'dist\SetupBridge.ps1') -Mode Metadata | ConvertFrom-Json
-        if ($data.Releases.Count -ne 5 -or $data.Releases[-1].Version -ne '25H2' -or
+        if ($data.Releases.Count -ne 12 -or $data.Releases[-1].Version -ne '25H2' -or
             @($data.Releases | Where-Object Version -eq '26H2-RC')[0].Patches.Count) {
-            throw 'Five UI releases must retain stable-last default selection and an empty RC patch catalog.'
+            throw 'Twelve UI releases must retain stable-last default selection and an empty RC patch catalog.'
+        }
+        $servicedZeroOne = @($data.Releases | Where-Object Version -eq '2020.0.1')[0]
+        if ($servicedZeroOne.LatestPatchNumber -ne '9' -or $servicedZeroOne.Patches.Count -ne 9 -or
+            @($servicedZeroOne.Patches | Where-Object { -not $_.Installable }).Count) {
+            throw '2020.0.1 UI metadata must retain all nine executable patches and its own Latest default.'
+        }
+        foreach ($version in @('2020.1', '2020.1.1')) {
+            $updateMetadata = @($data.Releases | Where-Object Version -eq $version)[0]
+            $expectedCount = if ($version -eq '2020.1') { 2 } else { 4 }
+            if ($updateMetadata.Patches.Count -ne $expectedCount -or
+                [int]$updateMetadata.LatestPatchNumber -ne $expectedCount -or
+                @($updateMetadata.Patches | Where-Object { -not $_.Installable }).Count) {
+                throw 'Update 1 servicing releases must expose their own complete executable catalogs and Latest defaults.'
+            }
+        }
+        foreach ($rtw in @('2020-RTW', '2022-RTW')) {
+            $rtwMetadata = @($data.Releases | Where-Object Version -eq $rtw)[0]
+            $expectedCount = if ($rtw -eq '2020-RTW') { 3 } else { 4 }
+            if ($rtwMetadata.Patches.Count -ne $expectedCount -or
+                @($rtwMetadata.Patches | Where-Object { -not $_.Installable }).Count) {
+                throw 'UI metadata must include only the RTW-specific executable patch catalog.'
+            }
+            $serviced2020 = @($data.Releases | Where-Object Version -eq '2020.0.2')[0]
+            $serviced2022 = @($data.Releases | Where-Object Version -eq '2022.0.1')[0]
+            if ($serviced2020.Patches.Count -ne 6 -or $serviced2020.Patches[-1].Installable -or
+                $serviced2020.Patches[-1].Notes -notlike '*NOT applied/verified*' -or $serviced2022.Patches.Count -ne 5) {
+                throw 'Serviced-base metadata must distinguish five executable patches from manual-only 2020.0.2 Patch 6.'
+            }
         }
         if ((@($data.Releases | Where-Object Supported | ForEach-Object Version) -join ',') -ne $case.Expected -or
             $data.ServerAllowed -ne ($case.Type -ne 2) -or $data.ClientOs -ne ($case.Type -eq 1) -or
@@ -561,6 +642,49 @@ try {
         $snapshot = Get-UiSnapshot
         if ($snapshot.Version -ne '2022.1' -or $snapshot.PatchSelection -ne '4') {
             throw 'UI snapshots must preserve Update 1 as a distinct release with its own saved patch.'
+        }
+        $plan.Version = '2020.0.1'
+        foreach ($selection in @('9', 'Skip')) {
+            $plan.PatchSelection = $selection
+            $plan.StageIndex = @(Get-SetupSteps -Plan $plan).Count
+            Save-SetupState -State $plan -Path $path
+            $before = (Get-FileHash -LiteralPath $path).Hash
+            $snapshot = Get-UiSnapshot
+            if ($snapshot.Status -ne 'Completed' -or $snapshot.PatchSelection -ne $selection -or
+                (Get-FileHash -LiteralPath $path).Hash -ne $before -or
+                (($snapshot.Summary -like '*MANUAL REVIEW REQUIRED*Search/Elasticsearch*') -ne ($selection -eq '9'))) {
+                throw '2020.0.1 completed snapshots must preserve the selected patch and disclose its manual task/Search steps without modifying state.'
+            }
+        }
+        $plan.Version = '2020.1.1'
+        foreach ($case in @(
+            @{ Components = 'Both'; Selection = '4'; Manual = $true },
+            @{ Components = 'Both'; Selection = '3'; Manual = $false },
+            @{ Components = 'Both'; Selection = 'Skip'; Manual = $false },
+            @{ Components = 'SqlOnly'; Selection = 'Skip'; Manual = $false }
+        )) {
+            $plan.Components = $case.Components; $plan.PatchSelection = $case.Selection
+            if ($plan.Components -eq 'SqlOnly') { $plan.Email = 'None' }
+            $plan.StageIndex = @(Get-SetupSteps -Plan $plan).Count
+            Save-SetupState -State $plan -Path $path
+            $before = (Get-FileHash -LiteralPath $path).Hash
+            $snapshot = Get-UiSnapshot
+            if ($snapshot.Status -ne 'Completed' -or $snapshot.Version -ne '2020.1.1' -or
+                $snapshot.PatchSelection -ne $case.Selection -or (Get-FileHash -LiteralPath $path).Hash -ne $before -or
+                (($snapshot.Summary -like '*MANUAL REVIEW REQUIRED*Search/Elasticsearch*NOT performed/verified*') -ne $case.Manual)) {
+                throw '2020.1.1 completed snapshots must preserve state and retain the conditional Patch 4 Search warning only when applicable.'
+            }
+        }
+        $plan.Components = 'Both'
+        $plan.Version = '2020.0.2'; $plan.PatchSelection = '5'
+        $plan.StageIndex = @(Get-SetupSteps -Plan $plan).Count
+        Save-SetupState -State $plan -Path $path
+        $before = (Get-FileHash -LiteralPath $path).Hash
+        $snapshot = Get-UiSnapshot
+        if ($snapshot.Status -ne 'Completed' -or $snapshot.PatchSelection -ne '5' -or
+            $snapshot.Summary -notlike '*MANUAL STEPS REQUIRED*Patch 6*NOT applied/verified*' -or
+            (Get-FileHash -LiteralPath $path).Hash -ne $before) {
+            throw 'Completed setup must still show that manual Patch 6 was not applied or verified, without changing saved state.'
         }
         $plan.Version = '26H2-RC'; $plan.PatchSelection = 'Skip'
         $plan.StageIndex = @(Get-SetupSteps -Plan $plan).Count

@@ -52,7 +52,14 @@ is described below; it does not change the supported pairings.
 
 | Version option | Windows Server pairing | Client Windows pairing | Local SQL | SSMS |
 |---|---|---|---|---|
-| `2020` | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020-RTW` (original) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020.0.1` (serviced base) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020.0.2` (serviced base) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020.1` (Update 1) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020.1.1` (Update 1.1) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2020` (Update 1.2) | Server 2019 | Windows 10 Enterprise 1803; Pro/Enterprise 1809 through 22H2 | SQL 2019 Developer | 22 on Server; archived 20.2.1 on Windows 10 |
+| `2022-RTW` (original) | Server 2022 | Windows 11 24H2 Pro/Enterprise/Education, non-LTSC | SQL 2022 Developer | 22 |
+| `2022.0.1` (serviced base) | Server 2022 | Windows 11 24H2 Pro/Enterprise/Education, non-LTSC | SQL 2022 Developer | 22 |
 | `2022.1` (Update 1) | Server 2022 | Windows 11 24H2 Pro/Enterprise/Education, non-LTSC | SQL 2022 Developer | 22 |
 | `2022` (Update 2) | Server 2022 | Windows 11 24H2 Pro/Enterprise/Education, non-LTSC | SQL 2022 Developer | 22 |
 | `25H2` | Server 2022 or Server 2025 | Windows 11 24H2 Pro/Enterprise/Education, non-LTSC | SQL 2025 Enterprise Developer | 22 |
@@ -273,7 +280,7 @@ domain plans cannot be converted to workgroup or another hostname by resume.
 
 | Parameter | Values / default | When to use |
 |---|---|---|
-| `-Version` | `2020`, `2022.1`, `2022`, `25H2`, `26H2-RC`; prompt defaults to `25H2` | New plan's product pairing. `2020` means 2020.1.2; `2022.1` means Update 1; `2022` remains Update 2; `26H2-RC` is the opt-in Release Candidate. |
+| `-Version` | `2020-RTW`, `2020.0.1`, `2020.0.2`, `2020.1`, `2020.1.1`, `2020`, `2022-RTW`, `2022.0.1`, `2022.1`, `2022`, `25H2`, `26H2-RC`; prompt defaults to `25H2` | New plan's product pairing. The `-RTW` choices are original releases; `2020.0.1`/`2020.0.2`/`2022.0.1` are separate serviced base releases; `2020.1`/`2020.1.1` are Update 1/1.1; `2020` means 2020.1.2; `2022.1` means Update 1; `2022` remains Update 2; `26H2-RC` is the opt-in Release Candidate. |
 | `-Components` | `Both`, `SqlOnly`, `DevOpsOnly`; prompt defaults to `Both` | New plan's installation scope. |
 | `-AllowUnsupportedOs` | Off by default; new plans only | Explicit lab acknowledgement to bypass OS version/build pairing only. Saved for reboot/resume; all other prerequisite checks remain active. |
 | `-JoinMode` | `Domain` (default), `Workgroup` | Match existing VM membership; does not join/unjoin. |
@@ -305,7 +312,14 @@ to skip the prompt; the same-account SID check still applies.
 
 | Selection | Installs / configures |
 |---|---|
+| `2020-RTW` | Original DevOps Server 2020; SQL Server 2019 Developer (15.x); optional RTW Patch 1-3, Latest = 3. |
+| `2020.0.1` | Serviced base DevOps Server 2020.0.1; SQL Server 2019 Developer (15.x); executable patches 1-9, Latest = 9. Manual task/Search steps are not automated. |
+| `2020.0.2` | Serviced base DevOps Server 2020.0.2; SQL Server 2019 Developer (15.x); executable patches 1-5, Latest = 5. Patch 6 is task-only/manual, not automatically installed. |
+| `2020.1` | DevOps Server 2020 Update 1; SQL Server 2019 Developer (15.x); executable patches 1-2, Latest = 2. |
+| `2020.1.1` | DevOps Server 2020 Update 1.1; SQL Server 2019 Developer (15.x); executable patches 1-4, Latest = 4. Conditional Patch 4 Search updates are not automated. |
 | `2020` | DevOps Server 2020.1.2; SQL Server 2019 Developer (15.x); optional server Patch 1-9/11-19, Latest = 19. Patch 10 is task-only/manual. |
+| `2022-RTW` | Original DevOps Server 2022; SQL Server 2022 Developer (16.x); optional RTW Patch 1-4, Latest = 4. |
+| `2022.0.1` | Serviced base DevOps Server 2022.0.1; SQL Server 2022 Developer (16.x); executable patches 1-5, Latest = 5. |
 | `2022.1` | DevOps Server 2022 Update 1; SQL Server 2022 Developer (16.x); optional Patch 1-4, Latest = 4. Windows Server 2022 or supported Windows 11 24H2; older lab release. |
 | `2022` | DevOps Server 2022.2; SQL Server 2022 Developer (16.x); optional Patch 1-12, Latest = 12. |
 | `25H2` | DevOps Server 25H2 GA; SQL Server 2025 Enterprise Developer (17.x); optional Patch 1-9, Latest = 9. |
@@ -317,10 +331,124 @@ to skip the prompt; the same-account SID check still applies.
 
 ## Optional DevOps patches
 
+### Original RTW reproduction
+
+Select **2020 RTW (original)** or **2022 RTW (original)** in the UI, or use the
+explicit CLI version names. Existing `2020` (2020.1.2) and `2022` (Update 2)
+options are unchanged.
+
+```powershell
+.\Setup-Server.ps1 -Version 2020-RTW -JoinMode Workgroup -Components Both -Email None -Patch Skip -AcceptLicenseTerms
+.\Setup-Server.ps1 -Version 2022-RTW -JoinMode Workgroup -Components Both -Email None -Patch Latest -AcceptLicenseTerms
+```
+
+`Skip` preserves the original unpatched release; `Latest` installs only the
+latest patch in the selected RTW branch (2020: 3; 2022: 4). RTW remains an
+older, vulnerable reproduction target even with these patches: use an isolated,
+disposable lab, not production or public exposure. The tool does not upgrade
+RTW to 2020.0.1/0.2, 2022.0.1, Update 1 or Update 2. Those branches' patches
+are not interchangeable.
+
+RTW media links and patch applicability come from Microsoft's
+[download table](https://learn.microsoft.com/en-us/azure/devops/server/download/azuredevopsserver),
+[2020 release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020)
+and [2022 release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2022).
+The RTW patch SHA-256 values were computed from those official downloads after
+verifying valid Microsoft signatures on December 7, 2026; no patch was executed
+to calculate them. They are not represented as published Microsoft hashes.
+
+### Serviced base releases and manual Patch 6
+
+The UI also offers **2020.0.1 (serviced base)**, **2020.0.2 (serviced base)** and
+**2022.0.1 (serviced base)**.
+These are fresh-install choices, not upgrades of an existing RTW deployment.
+They retain separate media and catalogs; do not apply their patches to the
+original RTW binaries or to Update 1/Update 2.
+
+```powershell
+.\Setup-Server.ps1 -Version 2020.0.1 -ListPatches
+.\Setup-Server.ps1 -Version 2020.0.2 -ListPatches
+.\Setup-Server.ps1 -Version 2022.0.1 -ListPatches
+.\Setup-Server.ps1 -Version 2020.0.2 -JoinMode Workgroup -Components Both -Email None -Patch Latest -AcceptLicenseTerms
+.\Setup-Server.ps1 -Version 2020.0.1 -JoinMode Workgroup -Components Both -Email None -Patch Latest -AcceptLicenseTerms
+```
+
+2020.0.1 offers executable patches 1-9, with **Latest = Patch 9**; `Skip` keeps
+the unpatched 2020.0.1 media. Its patches must not be mixed with original RTW,
+2020.0.2 or Update 1 patches. For Patch 2 and later cumulative server patches,
+review the separate
+[Patch 2 task-upload instructions](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020#azure-devops-server-202001-patch-2-release-date-april-13-2021).
+For Patch 9, also review the
+[Search/Elasticsearch update steps](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020#azure-devops-server-202001-patch-9-release-date-january-26-2022)
+if Search is present. This setup sets `ConfigureSearch=False`; it does not
+configure or remediate a separate Search deployment or perform authenticated
+task uploads. CLI warnings, UI selection notes (including `Latest`), completion
+output and saved-plan summaries disclose the relevant unverified manual steps.
+Completing the server executable patch is not a claim that those steps completed.
+
+2022.0.1 offers executable patches 1-5. 2020.0.2 lists patches 1-6, but only
+1-5 are executable: **Latest selects Patch 5**, and explicit `-Patch 6` is
+rejected. Patch 6 is a task ZIP, not a server installer; it is not downloaded,
+uploaded or marked complete by setup. It remains visible in the catalog,
+URL checks and UI warning with its official instructions.
+
+For 2020.0.2, follow the official
+[Patch 4 prerequisites](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020#azure-devops-server-2020-update-02-patch-4-release-date-september-12-2023)
+and [Patch 6 instructions](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020#azure-devops-server-2020-update-02-patch-6-release-date-november-14-2023)
+separately. These include the agent 3.225.0 update and downgrade-prevention
+setting, required task updates using authenticated TFX, and
+`AZP_75787_ENABLE_NEW_LOGIC=true` in affected pipelines. Review the instructions
+against the agents/collections in the lab and verify the resulting task versions
+and pipeline behavior manually. The tool does not automate or verify these steps.
+
+Automated setup can show `Completed` for its managed stages, but the CLI
+completion output and saved-plan UI summary still say **Patch 6 NOT
+applied/verified**. This is not a claim that the deployment is fully patched.
+SQL-only plans do not require these DevOps manual steps.
+
+The serviced-base executable patch hashes were calculated from the official
+downloads after valid Microsoft signature checks on December 7, 2026.
+2020.0.1 Patch 9 and 2022.0.1 Patch 5 also match their published SHA-256 values;
+the Patch 6 ZIP uses the published hash in the 2020 release notes.
+
+### 2020 Update 1 and Update 1.1
+
+Select **2020 Update 1 (2020.1)** or **2020 Update 1.1 (2020.1.1)** in the UI.
+Both use SQL Server 2019 and the same OS guard as 2020.1.2, but retain distinct
+installation media, patch URLs and hashes. These are isolated-lab fresh installs,
+not upgrade operations; they lack later release/security fixes.
+
+```powershell
+.\Setup-Server.ps1 -Version 2020.1 -ListPatches
+.\Setup-Server.ps1 -Version 2020.1.1 -ListPatches
+.\Setup-Server.ps1 -Version 2020.1.1 -JoinMode Workgroup -Components Both -Email None -Patch Latest -AcceptLicenseTerms
+```
+
+2020.1 has patches 1-2 (**Latest = 2**); 2020.1.1 has patches 1-4
+(**Latest = 4**). `Skip` keeps the selected release unpatched. Patches are not
+interchangeable with each other, original RTW, 2020.0.x or 2020.1.2.
+For 2020.1.1 Patch 4, review Microsoft's conditional
+[Search/Elasticsearch update instructions](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020u1#azure-devops-server-202011-patch-4-release-date-january-26-2022).
+The tool installs/verifies the server executable only; it does not configure or
+remediate Search. CLI/UI notes, completion warnings and saved summaries disclose
+that these conditional steps are **NOT performed/verified**, even if managed
+stages complete. Earlier patches, Skip and SQL-only plans do not claim these
+steps are required. All six patch pins were calculated from official downloads
+after valid Microsoft signature checks on December 7, 2026; Patch 4 also matches
+the published SHA-256 in the release notes. No downloaded installer was executed.
+
+See the [root version/patch table](../README.md) for audited coverage of all
+stable Server releases from 2020 onward plus the current 26H2 RC. Historical RCs,
+Express editions and superseded media revisions are not separate setup choices.
+
+### Selecting a patch
+
 List every patch/download link for the selected base release:
 
 ```powershell
 .\Setup-Server.ps1 -Version 2020 -ListPatches
+.\Setup-Server.ps1 -Version 2020-RTW -ListPatches
+.\Setup-Server.ps1 -Version 2022-RTW -ListPatches
 .\Setup-Server.ps1 -Version 2022 -ListPatches
 .\Setup-Server.ps1 -Version 25H2 -ListPatches
 ```
@@ -342,7 +470,7 @@ Patch 12 (2022.2) / Patch 9 (25H2) stage without shifting progress.
 
 Standalone server patches are cumulative: select **one**, not every patch in sequence. Latest is
 recommended; Skip/older choices may omit later security fixes. Catalog numbers
-belong only to 2020.1.2, 2022.2 or 25H2 GA, not other updates or preview releases.
+belong only to their selected release branch, not other updates or preview releases.
 Skip/older patches cannot remove fixes already included in republished base media:
 2022.2 Patch 1 and 25H2 Patch 2 fixes are already included in current fresh media,
 so those patch tools may report that no update is applicable. Installation errors

@@ -29,6 +29,14 @@ function Get-UiSnapshot {
         $result.Summary = "$($plan.Version) / $($plan.Components) / $($plan.Email) / $(Get-SetupJoinMode -Plan $plan)`r`nStage: $stage ($($plan.StageIndex)/$($steps.Count)); patch: $($plan.PatchSelection)`r`n$endpoint`r`nSaved ports: HTTPS $($ports.Https), SSH $($ports.Ssh), SMTP $($ports.Smtp), mail UI $($ports.MailUi)"
         $result.Error = $plan.LastError
         if ($plan.Version -eq '26H2-RC') { $result.Summary += "`r`n26H2 RELEASE CANDIDATE: pre-release lab setup; no standalone RC patches cataloged." }
+        if ($plan.Version -eq '2020.0.2' -and $plan.Components -ne 'SqlOnly') {
+            $result.Summary += "`r`n" + (Get-SetupPatchCatalog -Version $plan.Version | Where-Object Number -eq '6').Notes
+        }
+        if ($plan.Components -ne 'SqlOnly' -and
+            (($plan.Version -eq '2020.0.1' -and $plan.PatchSelection -ne 'Skip' -and [int]$plan.PatchSelection -ge 2) -or
+             ($plan.Version -eq '2020.1.1' -and $plan.PatchSelection -eq '4'))) {
+            $result.Summary += "`r`n" + (Get-SelectedSetupPatch -Plan $plan).Notes
+        }
         foreach ($name in @('Version', 'Components', 'Email', 'PatchSelection', 'DomainName')) { $result[$name] = $plan.$name }
         $result.JoinMode = Get-SetupJoinMode -Plan $plan
         $result.DnsHostName = Get-SetupHostName -Plan $plan
@@ -99,7 +107,7 @@ function Get-UiDiagnostics {
 if ($Mode -eq 'Metadata') {
     $computer = Get-CimInstance Win32_ComputerSystem
     $os = Get-CimInstance Win32_OperatingSystem
-    $releases = @(foreach ($version in @('2020', '2022.1', '2022', '26H2-RC', '25H2')) {
+    $releases = @(foreach ($version in @('2020-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2020', '2022-RTW', '2022.0.1', '2022.1', '2022', '26H2-RC', '25H2')) {
         $release = Get-SetupRelease -Version $version
         $supported = $true
         $reason = ''
@@ -116,6 +124,7 @@ if ($Mode -eq 'Metadata') {
         }
         [pscustomobject]@{
             Version = $version; SqlYear = $release.SqlYear; Supported = $supported
+            LatestPatchNumber = $release.LatestPatchNumber
             UnsupportedReason = $reason
             CanOverrideOs = $canOverride; OverrideBlockedReason = $overrideReason
             Patches = @(Get-SetupPatchCatalog -Version $version | Select-Object Number, Installable, Notes)

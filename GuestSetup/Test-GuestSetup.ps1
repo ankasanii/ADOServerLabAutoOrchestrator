@@ -171,6 +171,121 @@ function Test-GuestSetupOffline {
     }
     $stateModule = (Get-Command Assert-SetupPlan -ErrorAction Stop).Module
     & {
+        foreach ($case in @(
+            @{ Version = '2020-RTW'; Existing = '2020'; LinkId = '2132055'; Latest = '3'; Count = 3 },
+            @{ Version = '2022-RTW'; Existing = '2022'; LinkId = '2200892'; Latest = '4'; Count = 4 },
+            @{ Version = '2020.0.1'; Existing = '2020'; LinkId = '2151474'; Latest = '9'; Count = 9 },
+            @{ Version = '2020.0.2'; Existing = '2020'; LinkId = '2195301'; Latest = '5'; Count = 6 },
+            @{ Version = '2020.1'; Existing = '2020'; LinkId = '2155997'; Latest = '2'; Count = 2 },
+            @{ Version = '2020.1.1'; Existing = '2020'; LinkId = '2166956'; Latest = '4'; Count = 4 },
+            @{ Version = '2022.0.1'; Existing = '2022'; LinkId = '2227611'; Latest = '5'; Count = 5 }
+        )) {
+            $release = Get-SetupRelease -Version $case.Version
+            $existing = Get-SetupRelease -Version $case.Existing
+            if ($release.DevOpsUrl -ne "https://go.microsoft.com/fwlink/?LinkId=$($case.LinkId)" -or
+                $release.DevOpsUrl -eq $existing.DevOpsUrl -or $release.SqlYear -ne $existing.SqlYear -or
+                $release.SqlMajor -ne $existing.SqlMajor -or $release.ApiVersion -ne $existing.ApiVersion) {
+                throw 'Each original/serviced base release must use distinct media with the selected SQL/API pairing.'
+            }
+            $catalog = @(Get-SetupPatchCatalog -Version $case.Version)
+            if ($catalog.Count -ne $case.Count -or
+                (Resolve-SetupPatchChoice -Version $case.Version -Choice Latest) -ne $case.Latest) {
+                throw 'Latest must resolve to the latest executable patch within its own branch, excluding manual-only patches.'
+            }
+            $otherHashes = @(Get-SetupPatchCatalog -Version $case.Existing | Where-Object Installable | ForEach-Object Hash)
+            $executablePatches = @($catalog | Where-Object Installable)
+            if ($executablePatches.Count -ne [int]$case.Latest) { throw 'Incorrect executable patch count for base release.' }
+            foreach ($patchEntry in $executablePatches) {
+                if ($patchEntry.Hash -notmatch '^[A-F0-9]{64}$' -or $otherHashes -contains $patchEntry.Hash -or
+                    ($case.Version -like '*-RTW' -and $patchEntry.Url -match '2020\.|2022\.')) {
+                    throw 'Base-release executable patches must not reuse other update-branch hashes or URLs.'
+                }
+            }
+            $rejected = $false
+            try { Resolve-SetupPatchChoice -Version $case.Version -Choice ([string]($case.Count + 1)) | Out-Null }
+            catch { if ($_.Exception.Message -notlike 'Invalid patch*') { throw }; $rejected = $true }
+            if (-not $rejected) { throw 'RTW must reject patch numbers beyond its own branch.' }
+            foreach ($build in @(17134, 17763, 19045, 20348, 26100)) {
+                foreach ($type in @(1, 2, 3)) {
+                    $outcomes = @(foreach ($version in @($case.Version, $case.Existing)) {
+                        try {
+                            Assert-SetupOperatingSystem -Version $version -ProcessorArchitecture AMD64 -Os ([pscustomobject]@{
+                                ProductType = $type; BuildNumber = $build; OperatingSystemSKU = 48; OSArchitecture = '64-bit'
+                            })
+                            $true
+                        }
+                        catch [NotSupportedException] { $false }
+                    })
+                    if ($outcomes[0] -ne $outcomes[1]) { throw 'RTW must retain the selected major-release OS guard.' }
+                }
+            }
+            foreach ($components in @('Both', 'SqlOnly', 'DevOpsOnly')) {
+                foreach ($selection in @('Skip', $case.Latest)) {
+                    if ($components -eq 'SqlOnly' -and $selection -ne 'Skip') { continue }
+                    $plan = [pscustomobject]@{
+                        SchemaVersion = 6; Version = $case.Version; Components = $components; Email = 'None'
+                        DomainName = 'WORKGROUP'; ComputerName = 'labserver'; SqlInstance = 'localhost'
+                        JoinMode = 'Workgroup'; DnsHostName = 'labserver'; AllowUnsupportedOs = $false
+                        SetupAccount = 'labserver\labadmin'; SetupSid = 'S-1-5-21-1-2-3-1000'
+                        StageIndex = 0; Status = 'Pending'; LastError = ''; CertificateThumbprint = ''
+                        RebootAfter = ''; PatchSelection = $selection; Ports = $null
+                    }
+                    $plan = $plan | ConvertTo-Json | ConvertFrom-Json
+                    Assert-SetupPlan -Plan $plan
+                    $steps = @(Get-SetupSteps -Plan $plan)
+                    if (($steps -contains 'Patch') -ne ($selection -ne 'Skip')) { throw 'RTW Skip must omit patch installation/verification.' }
+                    if ($selection -ne 'Skip' -and (Get-SelectedSetupPatch -Plan $plan).Hash -ne $executablePatches[-1].Hash) {
+                        throw 'Resumed base-release plans must retain their exact executable branch-specific patch.'
+                    }
+                    foreach ($step in $steps) { Complete-SetupStage -State $plan -RebootRequired ($step -eq 'DevOps'); Assert-SetupPlan -Plan $plan }
+                    $plan.Status = 'Completed'; Assert-SetupPlan -Plan $plan
+                }
+            }
+        }
+        $manual = @(Get-SetupPatchCatalog -Version '2020.0.2' | Where-Object { -not $_.Installable })
+        if ($manual.Count -ne 1 -or $manual[0].Number -ne '6' -or
+            $manual[0].Url -notlike '*Tasks20231103.zip' -or
+            $manual[0].Notes -notlike '*NOT applied/verified*' -or
+            $manual[0].Notes -notlike '*https://learn.microsoft.com/*') {
+            throw '2020.0.2 Patch 6 must expose its manual-only archive and instructions, never an executable patch.'
+        }
+        $rejected = $false
+        try { Resolve-SetupPatchChoice -Version '2020.0.2' -Choice '6' | Out-Null }
+        catch { if ($_.Exception.Message -notlike '*requires manual pipeline task uploads*') { throw }; $rejected = $true }
+        if (-not $rejected) { throw 'Manual-only Patch 6 must not be accepted as an automatic patch selection.' }
+        $servicedPatches = @(Get-SetupPatchCatalog -Version '2020.0.1')
+        foreach ($patchEntry in $servicedPatches) {
+            if ($patchEntry.Url -ne "https://aka.ms/azdev2020.0.1patch$($patchEntry.Number)" -or
+                @((Get-SetupPatchCatalog -Version '2020.0.2') | Where-Object Hash -eq $patchEntry.Hash).Count) {
+                throw '2020.0.1 must not reuse 2020.0.2 patch URLs or hashes.'
+            }
+            if ([int]$patchEntry.Number -ge 2 -and $patchEntry.Notes -notlike '*task uploads*NOT performed/verified*') {
+                throw '2020.0.1 server patches must disclose the separate manual task updates.'
+            }
+        }
+        if ($servicedPatches[-1].Notes -notlike '*If Search/Elasticsearch is present*NOT performed/verified*') {
+            throw '2020.0.1 Patch 9 must disclose conditional Search update steps without automating them.'
+        }
+        foreach ($version in @('2020.1', '2020.1.1')) {
+            $otherVersion = if ($version -eq '2020.1') { '2020.1.1' } else { '2020.1' }
+            $otherPatches = @(Get-SetupPatchCatalog -Version $otherVersion)
+            foreach ($patchEntry in @(Get-SetupPatchCatalog -Version $version)) {
+                if (-not $patchEntry.Installable -or $patchEntry.Url -ne "https://aka.ms/azdev${version}patch$($patchEntry.Number)" -or
+                    @($otherPatches | Where-Object Hash -eq $patchEntry.Hash).Count) {
+                    throw '2020.1 and 2020.1.1 must retain distinct, executable branch-specific patches.'
+                }
+                $requiresSearchReview = $version -eq '2020.1.1' -and $patchEntry.Number -eq '4'
+                if (($patchEntry.Notes -like '*MANUAL REVIEW REQUIRED*Search/Elasticsearch*NOT performed/verified*') -ne $requiresSearchReview) {
+                    throw 'Only 2020.1.1 Patch 4 requires the conditional Search manual-step disclosure in these branches.'
+                }
+            }
+        }
+        foreach ($version in @('2020-RTW', '2022-RTW', '2020.0.1', '2020.0.2', '2020.1', '2020.1.1', '2022.0.1')) {
+            $output = & (Join-Path $Folder 'Setup-Server.ps1') -Version $version -ListPatches | Out-String -Width 4096
+            if ($output -notlike '*branch only*') { throw 'CLI must display each distinct base-release patch catalog without starting setup.' }
+        }
+    }
+    & {
         $rc = Get-SetupRelease -Version '26H2-RC'
         if ($rc.DevOpsUrl -ne 'https://go.microsoft.com/fwlink/?LinkId=2383605' -or
             $rc.SqlMajor -ne 17 -or $rc.SqlYear -ne 2025 -or $rc.ApiVersion -ne '7.0' -or
@@ -1448,6 +1563,47 @@ function Test-GuestSetupOffline {
         if ($testState.Status -ne 'Completed' -or -not $testState.AllowUnsupportedOs -or
             ($trace -join ',') -ne 'Sql,Restart,DevOps,Smtp,Configure,Ssms,Verify,Removed') {
             throw 'Automatic resume must retain the saved OS acknowledgement and finish all stages.'
+        }
+        $trace.Clear()
+        $testWorkerBuild = 17763; $testReboot = $false
+        $testState.Version = '2020.0.2'; $testState.PatchSelection = '5'; $testState.AllowUnsupportedOs = $false
+        $testState.StageIndex = 0; $testState.Status = 'Pending'; $testState.RebootAfter = ''
+        $warnings = @(Invoke-GuestSetup -Path $path 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+        if ($testState.Status -ne 'Completed' -or $testState.PatchSelection -ne '5' -or
+            ($trace -join ',') -ne 'Sql,DevOps,Smtp,Configure,Patch,Ssms,Verify,Removed' -or
+            $warnings.Count -ne 2 -or @($warnings | Where-Object { $_.Message -notlike '*Patch 6*NOT applied/verified*' }).Count) {
+            throw 'Serviced-base setup must install only the selected executable patch and warn before/after that manual Patch 6 remains unverified.'
+        }
+        foreach ($selection in @('9', 'Skip')) {
+            $trace.Clear()
+            $testState.Version = '2020.0.1'; $testState.PatchSelection = $selection
+            $testState.StageIndex = 0; $testState.Status = 'Pending'; $testState.RebootAfter = ''
+            $warnings = @(Invoke-GuestSetup -Path $path 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            if ($testState.Status -ne 'Completed' -or $testState.PatchSelection -ne $selection -or
+                ($trace -contains 'Patch') -ne ($selection -ne 'Skip')) {
+                throw '2020.0.1 worker must preserve its selected patch or Skip throughout setup.'
+            }
+            if (($selection -eq '9' -and ($warnings.Count -ne 1 -or $warnings[0].Message -notlike '*task uploads*NOT performed/verified*Search/Elasticsearch*')) -or
+                ($selection -eq 'Skip' -and $warnings.Count)) {
+                throw '2020.0.1 completion must disclose manual task/Search review only when an applicable patch was selected.'
+            }
+        }
+        foreach ($case in @(
+            @{ Version = '2020.1'; Selection = '2'; Manual = $false },
+            @{ Version = '2020.1.1'; Selection = '4'; Manual = $true },
+            @{ Version = '2020.1.1'; Selection = '3'; Manual = $false },
+            @{ Version = '2020.1.1'; Selection = 'Skip'; Manual = $false }
+        )) {
+            $trace.Clear()
+            $testState.Version = $case.Version; $testState.PatchSelection = $case.Selection
+            $testState.StageIndex = 0; $testState.Status = 'Pending'; $testState.RebootAfter = ''
+            $warnings = @(Invoke-GuestSetup -Path $path 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            if ($testState.Status -ne 'Completed' -or $testState.PatchSelection -ne $case.Selection -or
+                ($trace -contains 'Patch') -ne ($case.Selection -ne 'Skip') -or
+                $warnings.Count -ne [int]$case.Manual -or
+                ($case.Manual -and $warnings[0].Message -notlike '*Search/Elasticsearch*NOT performed/verified*')) {
+                throw 'Update 1 worker must retain its exact branch/patch and disclose conditional Search steps only for 2020.1.1 Patch 4.'
+            }
         }
     }
     Write-Host 'PASS: guest scripts parse; client/server OS matrix, IIS prerequisites, SSMS 20/22, ports, media, version/component/email/patch combinations, resume transitions and SQL guards passed offline.'
