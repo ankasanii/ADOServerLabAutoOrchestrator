@@ -11,7 +11,7 @@ foreach ($name in @('SetupBridge.ps1', 'Build-SetupUI.ps1')) {
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw ($errors.Message -join '; ') }
 }
-Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Drawing, System.IO.Compression.FileSystem
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml, System.Drawing, System.IO.Compression.FileSystem, System.Web.Extensions
 $assembly = [Reflection.Assembly]::LoadFrom($exe)
 $versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
 if (-not $ExpectedVersion) { $ExpectedVersion = $versionInfo.ProductVersion }
@@ -89,8 +89,63 @@ if ($errors.Count -or $strings.Count -ne 1 -or $strings[0].Value -cne $unsafe) {
         if ($null -eq $window.Icon -or $window.Icon.Width -ne 256 -or $window.Icon.Height -ne 256) {
             throw 'The window/taskbar icon must use the embedded high-resolution application icon.'
         }
+        $report = [Windows.Controls.TextBlock]::new()
+        $renderer = $type.GetMethod('SetReport', [Reflection.BindingFlags]'Static,NonPublic')
+        $renderer.Invoke($null, @($report, "[PASS] Good`r`n[WARN] Review`r`n[FAIL] Blocked`r`n[NOT TESTED] Delivery")) | Out-Null
+        $runs = @($report.Inlines)
+        $expected = @('#FF15803D', '#FF8A4B08', '#FFB91C1C', '#FF8A4B08')
+        for ($index = 0; $index -lt $expected.Count; $index++) {
+            $expectedColor = if ([Windows.SystemParameters]::HighContrast) { [Windows.SystemColors]::WindowTextBrush.Color.ToString() } else { $expected[$index] }
+            if ($runs[$index].Foreground.Color.ToString() -ne $expectedColor) {
+                throw 'Reports must distinguish passed, warning/untested and failed checks using accessible light-theme status colors.'
+            }
+        }
+        $reportText = [Windows.Documents.TextRange]::new($report.ContentStart, $report.ContentEnd).Text
+        if ($reportText -notlike '*[[]PASS] Good*[[]FAIL] Blocked*[[]NOT TESTED] Delivery*') {
+            throw 'Color rendering must retain explicit status labels, not rely on color alone.'
+        }
+        $list = [Windows.Controls.ItemsControl]::new()
+        $serializer = [System.Web.Script.Serialization.JavaScriptSerializer]::new()
+        $structured = $serializer.DeserializeObject('{"Summary":"2 checks; 1 failure","Failed":1,"Checks":[{"Name":"SQL","Status":"FAIL","Detail":"Service stopped"},{"Name":"Notification","Status":"NOT TESTED","Detail":"Delivery not verified"}]}')
+        $rowRenderer = $type.GetMethod('SetCheckResults', [Reflection.BindingFlags]'Static,NonPublic')
+        $rowRenderer.Invoke($null, @($report, $list, $structured)) | Out-Null
+        if ($list.Items.Count -ne 2 -or $list.Items[0].IsExpanded -or
+            [Windows.Automation.AutomationProperties]::GetName($list.Items[0]) -ne 'SQL: FAIL' -or
+            $list.Items[0].Content.Text -ne 'Service stopped' -or
+            [Windows.Automation.AutomationProperties]::GetHelpText($list.Items[1]) -ne 'Delivery not verified') {
+            throw 'Structured results must retain accessible status names and expandable technical details.'
+        }
+        $structured['Checks'][0]['Fix'] = 'Start the service.'
+        $rowRenderer.Invoke($null, @($report, $list, $structured)) | Out-Null
+        $visibleLines = ($list.Items[0].Header.Children[1].Children | ForEach-Object Text) -join ' | '
+        if ($visibleLines -ne 'SQL | Service stopped | How to fix: Start the service.' -or $list.Items[0].Content.Text -ne 'Service stopped') {
+            throw 'Failed checks must show the reason and fix without expanding.'
+        }
+        $list.Items[0].IsExpanded = $true
+        if (-not $list.Items[0].IsExpanded) { throw 'Check details must be independently expandable.' }
+        $structured['Failed'] = 0
+        $rejected = $false
+        try { $rowRenderer.Invoke($null, @($report, $list, $structured)) | Out-Null }
+        catch { if ($_.Exception.InnerException -isnot [IO.InvalidDataException]) { throw }; $rejected = $true }
+        if (-not $rejected) { throw 'Mismatched structured check counts must not display a success summary.' }
+        $fit = $type.GetMethod('FitWorkArea', $flags)
+        foreach ($area in @([Windows.Rect]::new(0, 0, 1280, 720), [Windows.Rect]::new(0, 0, 800, 600), [Windows.Rect]::new(0, 0, 640, 480))) {
+            $fit.Invoke($window, @($area)) | Out-Null
+            if ($window.Width -gt $area.Width -or $window.Height -gt $area.Height -or
+                $window.MinWidth -gt $window.Width -or $window.MinHeight -gt $window.Height) {
+                throw 'Initial and minimum window dimensions must fit small/high-DPI working areas.'
+            }
+        }
+        $fit.Invoke($window, @([Windows.Rect]::new(0, 0, 1280, 1024))) | Out-Null
         $modes = $type.GetField('joinMode', $flags).GetValue($window)
         $domainControl = $type.GetField('domain', $flags).GetValue($window)
+        $emailField = $type.GetField('email', $flags).GetValue($window)
+        foreach ($field in @('joinMode', 'domain', 'dnsHostName', 'instance')) {
+            $control = $type.GetField($field, $flags).GetValue($window)
+            if ($control.Parent -ne $emailField.Parent -or [Windows.Controls.Grid]::GetColumn($control) -ne 1) {
+                throw 'Environment fields must remain in the same aligned form as Email, not inside a separate expander.'
+            }
+        }
         if ($modes.IsEnabled -or $modes.SelectedIndex -ne -1 -or -not $domainControl.IsReadOnly) {
             throw 'Membership must remain unselected and locked before detection, and the domain field must be read-only.'
         }
@@ -103,13 +158,18 @@ if ($errors.Count -or $strings.Count -ne 1 -or $strings[0].Value -cne $unsafe) {
         $type.GetField('detectedDomain', $flags).SetValue($window, 'WORKGROUP')
         if ($window.Title -cne 'AdoServerLabAutoOrchestrator') { throw 'The window title must match the application name.' }
         $export = $type.GetField('export', $flags).GetValue($window)
-        if ($export.Content -ne 'Export diagnostics' -or -not $export.IsEnabled) { throw 'Diagnostic export must be available independently of installation eligibility.' }
+        if ([Windows.Automation.AutomationProperties]::GetName($export) -ne 'Export diagnostics' -or -not $export.IsEnabled) { throw 'Diagnostic export must be available independently of installation eligibility.' }
         $type.GetField('exporting', $flags).SetValue($window, $true)
         $type.GetMethod('UpdateButtons', $flags).Invoke($window, @()) | Out-Null
         if ($export.IsEnabled) { throw 'A second diagnostic export must not start while one is already active.' }
         $type.GetField('exporting', $flags).SetValue($window, $false)
         $choice = [Activator]::CreateInstance($assembly.GetType('AdoServerLabAutoOrchestrator.Choice'), @('2022', 'DevOps 2022 / SQL 2022'))
         $versions = $type.GetField('version', $flags).GetValue($window)
+        $versionLabel = [Windows.Automation.AutomationProperties]::GetLabeledBy($versions)
+        if ($versionLabel -isnot [Windows.Controls.Label] -or $versionLabel.Target -ne $versions -or
+            [Windows.Automation.AutomationProperties]::GetName($versions) -ne 'DevOps / SQL version' -or $versions.MinHeight -lt 32) {
+            throw 'Form fields must have associated labels, readable automation names and usable control height.'
+        }
         $versions.Items.Add($choice) | Out-Null; $versions.SelectedIndex = 0
         $type.GetMethod('UpdateMembership', $flags).Invoke($window, @()) | Out-Null
         $type.GetField('license', $flags).GetValue($window).IsChecked = $true
@@ -161,49 +221,65 @@ if ($errors.Count -or $strings.Count -ne 1 -or $strings[0].Value -cne $unsafe) {
         $release.Add('UnsupportedReason', 'Fixture OS pairing rejected.')
         $type.GetMethod('UpdateOptions', $flags).Invoke($window, @()) | Out-Null
         if ($start.IsEnabled -or (Get-NoticeText) -notlike '*Fixture OS pairing rejected.*') { throw 'Unsupported client releases must be disabled with a visible reason.' }
+        if ($type.GetField('blockers', $flags).GetValue($window).Text -notlike '*BLOCKED*Fixture hard restriction*' -or
+            $type.GetField('importantNotices', $flags).GetValue($window).IsExpanded) {
+            throw 'Hard prerequisite failures must remain outside collapsed warning details.'
+        }
         $strictOs = $type.GetField('strictOs', $flags).GetValue($window)
         $unsupportedOs = $type.GetField('unsupportedOs', $flags).GetValue($window)
         if ($unsupportedOs.IsEnabled -or $unsupportedOs.IsChecked -or -not $strictOs.IsChecked) { throw 'Hard OS restrictions must not offer an override; strict mode is the default.' }
         $release['CanOverrideOs'] = $true
         $type.GetMethod('UpdateButtons', $flags).Invoke($window, @()) | Out-Null
         if ($start.IsEnabled -or -not $unsupportedOs.IsEnabled) { throw 'Offering an override must not enable installation without explicit acknowledgement.' }
+        $type.GetMethod('UpdateNotes', $flags).Invoke($window, @()) | Out-Null
+        $blockerText = $type.GetField('blockers', $flags).GetValue($window)
+        if ($blockerText.Text -notlike '*not supported on this OS*Try unsupported OS*' -or
+            $blockerText.ToolTip -notlike '*Fixture OS pairing rejected*' -or
+            $type.GetField('blockerRow', $flags).GetValue($window).Visibility -ne 'Visible') {
+            throw 'Strict OS compatibility blockers must stay visible with a short next step and retain the full reason.'
+        }
         $unsupportedOs.IsChecked = $true
         if (-not $start.IsEnabled -or (Get-NoticeText) -notlike '*Installation may fail or be unsupported*') { throw 'Explicit lab override must enable eligible OS builds with visible warnings.' }
+        if ($type.GetField('safetySummary', $flags).GetValue($window).Text -notlike '*Automatic reboots*No backups*Unsupported OS override*') {
+            throw 'The fixed safety summary must retain reboot/no-backup warnings and an explicit unsupported OS acknowledgement.'
+        }
         $headings = @($notesControl.Inlines | Where-Object {
             $_ -is [Windows.Documents.Run] -and $_.FontWeight -eq [Windows.FontWeights]::SemiBold
         })
         if ($headings.Count -lt 3 -or $headings[0].Text -ne 'WARNING - Unsupported OS override' -or
-            @($headings | ForEach-Object { $_.Foreground.ToString() } | Select-Object -Unique).Count -lt 3) {
+            (-not [Windows.SystemParameters]::HighContrast -and
+             @($headings | ForEach-Object { $_.Foreground.ToString() } | Select-Object -Unique).Count -lt 3)) {
             throw 'Notices must have prioritized, bold, color-coded warning/caution/information headings.'
         }
-        if ($notesControl.Parent -isnot [Windows.Controls.Border] -or $notesControl.Parent.Padding.Left -lt 10) {
+        $noticesControl = $type.GetField('importantNotices', $flags).GetValue($window)
+        if ($notesControl.Parent -ne $noticesControl -or $noticesControl.IsExpanded -or
+            $noticesControl.Parent -isnot [Windows.Controls.Border] -or $noticesControl.Parent.Padding.Left -lt 10 -or
+            $noticesControl.Header -notlike "Important notices ($($headings.Count))*") {
             throw 'Notices must appear in a padded, bordered panel rather than an unformatted text block.'
         }
         $rootPanel = $window.Content
-        $optionsScroll = @($rootPanel.Children | Where-Object { $_ -is [Windows.Controls.ScrollViewer] })
-        if ($optionsScroll.Count -ne 1 -or $optionsScroll[0].VerticalScrollBarVisibility -ne 'Auto' -or
-            $optionsScroll[0].HorizontalScrollBarVisibility -ne 'Disabled') {
+        $optionsScroll = $type.GetField('optionsScroll', $flags).GetValue($window)
+        if ($optionsScroll.VerticalScrollBarVisibility -ne 'Auto' -or
+            $optionsScroll.HorizontalScrollBarVisibility -ne 'Disabled') {
             throw 'Setup options must scroll vertically and wrap to the available width.'
         }
-        $logControl = $type.GetField('logs', $flags).GetValue($window)
         $extraNotice = [Windows.Documents.Run]::new(("`r`nAdditional unsupported OS and prerequisite warning for a lab installation." * 12))
         try {
             $notesControl.Inlines.Add($extraNotice)
-            foreach ($size in @(@(764, 704), @(944, 844))) {
+            $noticesControl.IsExpanded = $true
+            $type.GetField('detailTabs', $flags).GetValue($window).SelectedIndex = 1
+            foreach ($size in @(@(848, 530), @(928, 648))) {
                 $available = New-Object Windows.Size($size[0], $size[1])
                 $rootPanel.Measure($available)
                 $rootPanel.Arrange((New-Object Windows.Rect(0, 0, $size[0], $size[1])))
                 $rootPanel.UpdateLayout()
-                if ($logControl.ActualHeight -lt 120 -or
-                    $optionsScroll[0].ViewportHeight -le 0 -or
-                    $optionsScroll[0].ExtentHeight -le $optionsScroll[0].ViewportHeight) {
-                    throw 'At minimum/default window sizes, long warnings must scroll while preserving at least 120 DIPs of visible logs.'
+                if ($optionsScroll.ViewportHeight -le 0 -or
+                    $optionsScroll.ExtentHeight -le $optionsScroll.ViewportHeight) {
+                    throw 'Long expanded notices must scroll in the options region without nested scrolling.'
                 }
-                $bottom = $logControl.TranslatePoint((New-Object Windows.Point(0, $logControl.ActualHeight)), $rootPanel)
-                if ($bottom.Y -gt ($size[1] + 1)) { throw 'The reserved log panel must remain inside the visible client area.' }
             }
         }
-        finally { $notesControl.Inlines.Remove($extraNotice) }
+        finally { $notesControl.Inlines.Remove($extraNotice); $noticesControl.IsExpanded = $false }
         $type.GetField('domain', $flags).GetValue($window).Text = 'ak.com'
         $buildCommand = $type.GetMethod('BuildLauncherCommand', $flags)
         $command = $buildCommand.Invoke($window, @($false))
@@ -305,9 +381,10 @@ if ($errors.Count -or $strings.Count -ne 1 -or $strings[0].Value -cne $unsafe) {
     try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'dist\GuestSetup') -Destination $pollFixture -Recurse
         Set-Content -LiteralPath (Join-Path $pollFixture 'SetupBridge.ps1') -Value @'
-param([string]$Mode)
+param([string]$Mode, [string]$OptionsJson)
 $ErrorActionPreference = 'Stop'
 [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'calls.txt'), "$Mode`r`n")
+if ($Mode -eq 'Readiness') { $OptionsJson | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'options.json') }
 Get-Content -LiteralPath (Join-Path $PSScriptRoot "$Mode.json") -Raw
 '@
         @{
@@ -320,9 +397,17 @@ Get-Content -LiteralPath (Join-Path $PSScriptRoot "$Mode.json") -Raw
             Progress = 0; Logs = ''; Error = ''; Version = '2022'; Components = 'Both'
             JoinMode = 'Workgroup'; PatchSelection = 'Skip'; Email = 'None'; DomainName = 'WORKGROUP'
             DnsHostName = 'labserver'; AllowUnsupportedOs = $false
+            Dashboard = ''; DevOpsUrl = ''; MailUrl = ''; Steps = @()
         }
         $snapshotPath = Join-Path $pollFixture 'Snapshot.json'
         $data | ConvertTo-Json | Set-Content -LiteralPath $snapshotPath
+        @{ Failed = 0; Summary = 'READINESS fixture; informational only.'; Checks = @(
+            @{ Name = 'HTTPS port'; Status = 'PASS'; Detail = 'alternate HTTPS 8443' }
+        ) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $pollFixture 'Readiness.json')
+        @{ Failed = 1; Summary = 'CURRENT HEALTH fixture'; Checks = @(
+            @{ Name = 'SQL service'; Status = 'FAIL'; Detail = 'SQL service stopped' },
+            @{ Name = 'Actual DevOps notification'; Status = 'NOT TESTED'; Detail = 'Delivery not verified' }
+        ) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $pollFixture 'Health.json')
         [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Threading.DispatcherSynchronizationContext]::new())
         $window = [Activator]::CreateInstance($type)
         $type.GetField('folder', $flags).SetValue($window, $pollFixture)
@@ -359,18 +444,143 @@ Get-Content -LiteralPath (Join-Path $PSScriptRoot "$Mode.json") -Raw
         $membershipControl = $type.GetField('joinMode', $flags).GetValue($window)
         $domainControl = $type.GetField('domain', $flags).GetValue($window)
         $dnsControl = $type.GetField('dnsHostName', $flags).GetValue($window)
+        $readinessButton = $type.GetField('readiness', $flags).GetValue($window)
+        $healthButton = $type.GetField('health', $flags).GetValue($window)
+        $tabs = $type.GetField('detailTabs', $flags).GetValue($window)
+        $notices = $type.GetField('importantNotices', $flags).GetValue($window)
+        if (($tabs.Items | ForEach-Object Header) -join ',' -ne 'Readiness,Progress,Results' -or $notices.IsExpanded) {
+            throw 'Details must use separate tabs with notices collapsed by default.'
+        }
+        $window.Width = 880; $window.Height = 780
+        Wait-UiCondition { [math]::Abs($window.ActualWidth - $window.Width) -lt 1 -and [math]::Abs($window.ActualHeight - $window.Height) -lt 1 }
+        $window.UpdateLayout()
+        $root = $window.Content
+        $startButton = $type.GetField('start', $flags).GetValue($window)
+        $position = $startButton.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0))
+        if ($position.Y -lt 0 -or $position.Y + $startButton.ActualHeight -gt $root.ActualHeight -or $startButton.ActualHeight -le 0) {
+            throw 'Start must remain visible at the minimum supported window size.'
+        }
+        $notices.IsExpanded = $true; $window.UpdateLayout()
+        $expandedPosition = $startButton.TransformToAncestor($root).Transform([Windows.Point]::new(0, 0))
+        if ([math]::Abs($expandedPosition.Y - $position.Y) -gt 1) {
+            throw "Expanding warning details must not move the fixed action buttons: before $position; after $expandedPosition; root $($root.ActualHeight), max $($root.MaxHeight); window $($window.ActualHeight); rows $(($root.RowDefinitions | ForEach-Object ActualHeight) -join ',')."
+        }
+        $ancestor = [Windows.Media.VisualTreeHelper]::GetParent($startButton)
+        while ($null -ne $ancestor) {
+            if ($ancestor -is [Windows.Controls.ScrollViewer]) { throw 'Action buttons must not be inside a scrollable area.' }
+            $ancestor = [Windows.Media.VisualTreeHelper]::GetParent($ancestor)
+        }
+        $notices.IsExpanded = $false
+        foreach ($size in @(@(880, 600), @(960, 720), @(880, 780))) {
+            $window.Width = $size[0]; $window.Height = $size[1]
+            Wait-UiCondition { [math]::Abs($window.ActualWidth - $window.Width) -lt 1 -and [math]::Abs($window.ActualHeight - $window.Height) -lt 1 }
+            $window.UpdateLayout()
+            $client = [Windows.Media.VisualTreeHelper]::GetParent($root)
+            $point = $startButton.TransformToAncestor($client).Transform([Windows.Point]::new(0, 0))
+            if ($point.Y -lt 0 -or $point.Y + $startButton.ActualHeight -gt $client.ActualHeight -or
+                $root.ActualHeight -gt $client.ActualHeight -or $startButton.ActualHeight -lt 32) {
+                throw "Fixed actions must fit the actual client window at $($size[0]) x $($size[1]): button $point / $($startButton.ActualHeight); client $($client.ActualHeight); root $($root.ActualHeight)."
+            }
+            $tabs.SelectedIndex = 1; $window.UpdateLayout()
+            $logHeight = $type.GetField('logs', $flags).GetValue($window).ActualHeight
+            $minimumLogHeight = if ($size[1] -ge 720) { 120 } else { 50 }
+            if ($logHeight -lt $minimumLogHeight) { throw "The Progress tab must retain usable log space at $($size[0]) x $($size[1]): $logHeight" }
+            $options = $type.GetField('optionsScroll', $flags).GetValue($window)
+            if ($size[1] -ge 720 -and $options.ExtentHeight -gt $options.ViewportHeight + 1) {
+                throw "Every setup field must be visible without scrolling at $($size[0]) x $($size[1]): $($options.ExtentHeight) > $($options.ViewportHeight)"
+            }
+        }
+        $disabledStart = $type.GetField('start', $flags).GetValue($window)
+        if (-not [Windows.SystemParameters]::HighContrast) {
+            $disabledStart.IsEnabled = $false; $window.UpdateLayout()
+            $presenter = $disabledStart.Template.FindName('content', $disabledStart)
+            if ([Windows.Documents.TextElement]::GetForeground($presenter).Color.ToString() -ne '#FF475569') {
+                throw 'Disabled primary buttons must use readable dark text, not white on grey.'
+            }
+            $type.GetMethod('UpdateButtons', $flags).Invoke($window, @()) | Out-Null
+        }
+        $tabs.SelectedIndex = 0
+        $versionsControl = $type.GetField('version', $flags).GetValue($window)
+        $versionsControl.IsDropDownOpen = $true; $window.UpdateLayout()
+        Wait-UiCondition { $null -ne $versionsControl.ItemContainerGenerator.ContainerFromIndex(0) }
+        if (-not $versionsControl.Template.FindName('PART_Popup', $versionsControl).IsOpen) { throw 'Styled dropdowns must still open their choices.' }
+        $versionsControl.IsDropDownOpen = $false
+        if ($startButton.Visibility -ne 'Visible' -or
+            $type.GetField('resume', $flags).GetValue($window).Visibility -ne 'Collapsed') {
+            throw 'Fresh setup must offer Start without an irrelevant Resume action.'
+        }
+        function Get-ReportText {
+            param([string]$Field)
+            $block = $type.GetField($Field, $flags).GetValue($window)
+            $text = [Windows.Documents.TextRange]::new($block.ContentStart, $block.ContentEnd).Text
+            $listName = if ($Field -eq 'dashboard') { 'healthChecks' } else { 'readinessChecks' }
+            foreach ($row in $type.GetField($listName, $flags).GetValue($window).Items) {
+                $text += [Windows.Automation.AutomationProperties]::GetName($row) + ' ' + $row.Content.Text
+            }
+            $text
+        }
+        if (-not $readinessButton.IsEnabled -or $healthButton.IsEnabled) { throw 'Fresh setup must enable readiness, not completed health checks.' }
+        if ($type.GetField('startHint', $flags).GetValue($window).Text -notlike '*Still needed to start*license acceptance*') {
+            throw 'A disabled Start must say what is still needed.'
+        }
+        $readinessButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        Wait-UiCondition { -not $type.GetField('checking', $flags).GetValue($window) }
+        if ((Get-ReportText 'readinessReport') -notlike '*alternate HTTPS 8443*') {
+            throw "The readiness button must render the bridge report: $(Get-ReportText 'readinessReport')"
+        }
+        if ($tabs.SelectedIndex -ne 0) { throw 'Check readiness must select the Readiness tab.' }
+        if (-not $type.GetField('patch', $flags).GetValue($window).IsEnabled -or
+            -not $type.GetField('email', $flags).GetValue($window).IsEnabled) {
+            throw 'Patch and Email must be editable again after a readiness check.'
+        }
+        if ($type.GetField('readinessChecks', $flags).GetValue($window).Items.Count -ne 1) {
+            throw 'Readiness must render each structured check as a row rather than a colored report paragraph.'
+        }
+        $sentOptions = Get-Content -LiteralPath (Join-Path $pollFixture 'options.json') -Raw | ConvertFrom-Json
+        if ($sentOptions.Version -ne '2022' -or $sentOptions.JoinMode -ne 'Workgroup' -or
+            $sentOptions.DnsHostName -ne 'labserver' -or $sentOptions.SqlInstance -ne 'localhost') {
+            throw 'Readiness must serialize the current UI selection to the read-only bridge.'
+        }
         if ($membershipControl.SelectedItem.Value -ne 'Workgroup' -or $membershipControl.IsEnabled -or
             $domainControl.IsEnabled -or $domainControl.Text -ne '' -or -not $domainControl.IsReadOnly -or
             $dnsControl.Text -ne 'labserver' -or -not $dnsControl.IsEnabled) {
             throw 'Live metadata must automatically select Workgroup on a standalone VM without asking for an AD domain.'
         }
         $dnsControl.Text = 'devops.lab.example.com'
+        if ($type.GetField('readinessChecks', $flags).GetValue($window).Items.Count -ne 0) {
+            throw 'Changed options must clear stale structured readiness rows.'
+        }
+        if ((Get-ReportText 'readinessReport') -notlike '*Options changed*') {
+            throw 'Changed options must invalidate a previously displayed readiness report.'
+        }
         Invoke-ManualRefresh
         if ($dnsControl.Text -ne 'devops.lab.example.com') { throw 'Refreshing a fresh setup must preserve custom Workgroup DNS input.' }
         $data.HasState = $true; $data.Status = 'Completed'; $data.Progress = 100; $data.Logs = 'FINAL_LOG_OUTPUT'
+        $data.Dashboard = 'Saved setup completed; current health not checked.'
+        $data.DevOpsUrl = 'https://devops.lab.example.com/tfs'; $data.MailUrl = ''
         $data.DnsHostName = 'devops.lab.example.com'
         $data | ConvertTo-Json | Set-Content -LiteralPath $snapshotPath
         Invoke-ManualRefresh
+        if ($tabs.SelectedIndex -ne 2) { throw 'Completing setup must reveal the Results tab.' }
+        if ($startButton.Visibility -ne 'Collapsed' -or $readinessButton.Visibility -ne 'Collapsed' -or
+            $type.GetField('license', $flags).GetValue($window).Visibility -ne 'Collapsed' -or
+            $type.GetField('resume', $flags).GetValue($window).Visibility -ne 'Collapsed') {
+            throw 'Completed setup must not retain fresh-install or Resume actions.'
+        }
+        if ($readinessButton.IsEnabled -or -not $healthButton.IsEnabled -or
+            -not $type.GetField('openDevOps', $flags).GetValue($window).IsEnabled -or
+            $type.GetField('openMail', $flags).GetValue($window).IsEnabled) {
+            throw 'Completion must lock readiness and enable only saved component links and current health checks.'
+        }
+        $tabs.SelectedIndex = 1
+        Invoke-ManualRefresh
+        if ($tabs.SelectedIndex -ne 1) { throw 'Routine refresh must preserve the user-selected tab.' }
+        $healthButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        Wait-UiCondition { -not $type.GetField('checking', $flags).GetValue($window) }
+        if ($tabs.SelectedIndex -ne 2) { throw 'Check health must select the Results tab.' }
+        if ((Get-ReportText 'dashboard') -notlike '*SQL service: FAIL*SQL service stopped*') {
+            throw 'The completion dashboard must show failed live checks rather than assuming success.'
+        }
         if ($membershipControl.SelectedItem.Value -ne 'Workgroup' -or $membershipControl.IsEnabled -or
             $domainControl.Text -ne 'WORKGROUP' -or $dnsControl.Text -ne 'devops.lab.example.com' -or $dnsControl.IsEnabled) {
             throw 'A saved Workgroup plan must preserve its membership and custom hostname and lock the fields.'
@@ -407,6 +617,19 @@ Get-Content -LiteralPath (Join-Path $PSScriptRoot "$Mode.json") -Raw
             $type.GetField('logs', $flags).GetValue($window).Text -ne 'RUNNING_LOG_OUTPUT') {
             throw 'Manual Refresh finding a non-completed state must read fresh logs and restart automatic monitoring.'
         }
+        $data.Status = 'Failed'
+        $data.Steps = @(@{ Name = 'SQL Server'; State = 'Done' }, @{ Name = 'Azure DevOps'; State = 'Failed' }, @{ Name = 'Final checks'; State = 'Waiting' })
+        $data | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $snapshotPath
+        Invoke-ManualRefresh
+        $statusBlock = $type.GetField('status', $flags).GetValue($window)
+        $statusText = [Windows.Documents.TextRange]::new($statusBlock.ContentStart, $statusBlock.ContentEnd).Text
+        if ($type.GetField('stepList', $flags).GetValue($window).Children.Count -ne 3 -or
+            $statusText -notlike '*Setup failed at step 2 of 3: Azure DevOps*Resume saved setup*') {
+            throw 'A failed setup must name the failed step, list every step and say what to do next.'
+        }
+        $data.Status = 'Running'; $data.Steps = @()
+        $data | ConvertTo-Json | Set-Content -LiteralPath $snapshotPath
+        Invoke-ManualRefresh
         Set-Content -LiteralPath $snapshotPath -Value '{invalid json'
         Invoke-ManualRefresh
         if (-not $pollTimer.IsEnabled -or -not $refreshButton.IsEnabled -or
@@ -548,10 +771,109 @@ foreach ($name in @('Setup-Server.ps1', 'Resume-Setup.ps1', 'Setup-Releases.psm1
 Import-Module (Join-Path $root 'GuestSetup\Setup-Monitoring.psm1') -Force -ErrorAction Stop
 $tokens = $null; $errors = $null
 $bridge = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'SetupBridge.ps1'), [ref]$tokens, [ref]$errors)
-foreach ($functionName in @('Get-UiSnapshot', 'ConvertTo-UiDiagnosticText', 'Get-UiDiagnostics')) {
+foreach ($functionName in @('Invoke-UiCheck', 'Get-UiSteps', 'Get-UiCheckReport', 'Get-UiIdentity', 'Invoke-UiSql', 'Get-UiReadiness', 'Get-UiHealth',
+    'Get-UiSnapshot', 'ConvertTo-UiDiagnosticText', 'Get-UiDiagnostics')) {
     $function = $bridge.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
     if ($null -eq $function) { throw "Missing UI bridge function: $functionName" }
     . ([scriptblock]::Create($function.Extent.Text))
+}
+& {
+    $options = [pscustomobject]@{
+        Version = '2022'; Components = 'Both'; Email = 'Capture'; Patch = 'Skip'
+        JoinMode = 'Workgroup'; DomainName = ''; DnsHostName = 'labserver'
+        SqlInstance = 'localhost'; AllowUnsupportedOs = $false
+    }
+    $fixture = @{ Free = 80GB; Admin = $true; NetworkFail = $false; PortFail = $false; SqlRunning = $false; SqlStatus = 'Stopped' }
+    function Get-CimInstance {
+        param($ClassName)
+        if ($ClassName -eq 'Win32_ComputerSystem') { return [pscustomobject]@{ Name = 'labserver'; Domain = 'WORKGROUP'; DomainRole = 0; PartOfDomain = $false } }
+        return [pscustomobject]@{ Caption = 'Fixture Windows'; ProductType = 3; BuildNumber = 20348 }
+    }
+    function Get-UiIdentity { [pscustomobject]@{ Name = 'labserver\labadmin'; Sid = 'S-1-5-21-1-2-3-1000'; Administrator = $fixture.Admin } }
+    function Assert-SetupOperatingSystem { param($Version, $Os, [switch]$AllowUnsupportedOs, $WarningAction) }
+    function Get-PSDrive { param($Name) [pscustomobject]@{ Free = $fixture.Free } }
+    function Get-InstalledDevOpsTools { return ,@() }
+    function Get-Service { param($Name, $ErrorAction) if ($fixture.SqlRunning) { return [pscustomobject]@{ Status = $fixture.SqlStatus } } }
+    function Initialize-SetupPorts {
+        param($Plan)
+        if ($fixture.PortFail) { throw 'Mock no free ports.' }
+        $Plan.Ports = [pscustomobject]@{ Https = 8443; Ssh = 2222; Smtp = 2525; MailUi = 5001 }
+    }
+    function Invoke-WebRequest {
+        param($Uri, $Method, [switch]$UseBasicParsing, $TimeoutSec, $MaximumRedirection, $ErrorAction)
+        if ($TimeoutSec -ne 5 -or $Method -ne 'Head') { throw 'Readiness network probes must be bounded HEAD requests.' }
+        if ($fixture.NetworkFail) { throw 'Mock network unavailable.' }
+        [pscustomobject]@{ StatusCode = 200; BaseResponse = [pscustomobject]@{ ResponseUri = [uri]$Uri } }
+    }
+    function Register-ScheduledTask { throw 'Readiness/health must never register tasks.' }
+    function Save-SetupState { throw 'Readiness/health must never save state.' }
+    function New-NetFirewallRule { throw 'Readiness/health must never change firewall rules.' }
+    $before = $options | ConvertTo-Json
+    $result = Get-UiReadiness -Options $options
+    if ($result.Failed -ne 0 -or $result.Checks.Count -ne 7 -or
+        $result.Report -notlike '*HTTPS 8443*' -or $result.Report -notlike '*Connectivity only*' -or
+        ($options | ConvertTo-Json) -cne $before) { throw "Readiness must report actual candidate ports and limited endpoint checks without modifying the options: $($result.Report)" }
+    $fixture.Free = 1GB; $fixture.Admin = $false; $fixture.NetworkFail = $true; $fixture.PortFail = $true
+    $result = Get-UiReadiness -Options $options
+    if ($result.Failed -ne 4 -or $result.Report -notlike '*[[]FAIL] Disk space*' -or
+        @($result.Checks | Where-Object { $_.Status -eq 'FAIL' -and -not $_.Fix }).Count -or
+        $result.Report -notlike '*Mock no free ports*' -or $result.Report -notlike '*Mock network unavailable*') {
+        throw 'Readiness must report every failed check with a fix and continue independent checks.'
+    }
+    $options.Components = 'DevOpsOnly'; $fixture.Free = 80GB; $fixture.Admin = $true; $fixture.NetworkFail = $false; $fixture.PortFail = $false
+    if ((Get-UiReadiness -Options $options).Report -notlike '*DevOpsOnly requires an existing*') { throw 'Readiness must reject missing SQL for DevOpsOnly.' }
+    $plan = [pscustomobject]@{ Status = 'Completed'; Components = 'SqlOnly'; SqlInstance = 'localhost'; Email = 'None' }
+    function Read-SetupState { param($Path) return $plan }
+    function Assert-SetupPlan { param($Plan) }
+    function Assert-GuestSsms { throw 'Mock SSMS missing.' }
+    $fixture.SqlRunning = $true
+    $result = Get-UiHealth
+    if ($result.Failed -ne 2 -or $result.Report -notlike '*SQL service is Stopped*' -or $result.Report -notlike '*Mock SSMS missing*') {
+        throw 'Completed state must not masquerade as healthy when current SQL or SSMS checks fail.'
+    }
+    $plan | Add-Member -NotePropertyName Version -NotePropertyValue '2022'
+    $plan | Add-Member -NotePropertyName PatchSelection -NotePropertyValue 'Skip'
+    $plan.Components = 'DevOpsOnly'; $plan.Email = 'Capture'
+    function Get-SetupTfsConfig { return 'mock-devops.exe' }
+    function Get-Item { param($LiteralPath, $ErrorAction) [pscustomobject]@{ VersionInfo = [pscustomobject]@{ ProductVersion = 'fixture-installed-version' } } }
+    function Get-SetupDevOpsUrl { param($Plan) return 'https://labserver/tfs' }
+    function Get-SetupPorts { param($Plan) [pscustomobject]@{ MailUi = 5001 } }
+    function Assert-SelectedPatchCompletion { param($Plan, $Work) }
+    function Invoke-RestMethod {
+        param($Uri, [switch]$UseDefaultCredentials, $TimeoutSec, $ErrorAction)
+        if ($TimeoutSec -ne 5) { throw 'Health HTTP requests must have a bounded timeout.' }
+        if ($Uri -like '*/_apis/projects*') {
+            if (-not $UseDefaultCredentials) { throw 'DevOps health must use the setup identity.' }
+            return [pscustomobject]@{ count = 0; value = @() }
+        }
+        return [pscustomobject]@{ results = @() }
+    }
+    $result = Get-UiHealth
+    if ($result.Failed -ne 1 -or $result.Report -notlike '*fixture-installed-version*' -or
+        $result.Report -notlike '*[[]NOT TESTED] Actual DevOps notification*' -or $result.Report -notlike '*no test email sent*') {
+        throw 'Health must report actual component versions and distinguish SMTP API health from notification delivery.'
+    }
+    $fixture.SqlStatus = 'Running'
+    function Invoke-UiSql {
+        param($Plan, $Query)
+        if ($Query -notlike '*ProductVersion*') { throw 'Health must read the installed SQL version.' }
+        $table = [Data.DataTable]::new()
+        $null = $table.Columns.Add('Version', [string])
+        $null = $table.Rows.Add('16.0.fixture')
+        return ,$table
+    }
+    $result = Get-UiHealth
+    if ($result.Failed -ne 0 -or $result.Report -notlike '*SQL version 16.0.fixture*' -or
+        $result.Report -notlike '*[[]NOT TESTED] Actual DevOps notification*') {
+        throw 'Healthy components must report measured SQL version while leaving actual notification delivery untested.'
+    }
+    $plan.Status = 'Failed'
+    $rejected = $false
+    try { Get-UiHealth | Out-Null } catch {
+        if ($_.Exception.Message -notlike '*only for a completed*') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected) { throw 'Health checks must reject an incomplete plan.' }
 }
 & {
     $sample = @'
@@ -602,6 +924,9 @@ try {
         $before = (Get-FileHash -LiteralPath $path).Hash
         $snapshot = Get-UiSnapshot
         if (-not $snapshot.HasState -or -not $snapshot.CanResume -or $snapshot.Error -ne $plan.LastError -or $snapshot.AllowUnsupportedOs) { throw 'Failed idle plan must expose error/resume and default legacy OS validation to strict.' }
+        if (($snapshot.Steps | ForEach-Object State) -join ',' -notlike 'Failed,Waiting*' -or $snapshot.Steps[0].Name -ne 'SQL Server') {
+            throw 'Snapshots must mark the saved stage as failed and later stages as waiting.'
+        }
         & {
             function Get-SetupMonitoringLogs {
                 param($Work, $Plan, $TailLines)
@@ -623,6 +948,11 @@ try {
         function Get-ScheduledTask { throw 'Completed snapshots must not require the removed resume task.' }
         $snapshot = Get-UiSnapshot
         if ($snapshot.CanResume -or $snapshot.Progress -ne 100 -or $snapshot.Status -ne 'Completed') { throw 'Completed plan must show 100% without reopening it.' }
+        if (@($snapshot.Steps | Where-Object State -ne 'Done').Count) { throw 'Every step of a completed plan must show Done.' }
+        if ($snapshot.DevOpsUrl -ne (Get-SetupDevOpsUrl -Plan $plan) -or $snapshot.MailUrl -ne 'http://localhost:5000' -or
+            $snapshot.Dashboard -notlike '*Current service health*not been checked*' -or $snapshot.Dashboard -notlike '*NOT TESTED*') {
+            throw 'Completed dashboard must expose saved component links without claiming current health or notification delivery.'
+        }
         if ((Get-FileHash -LiteralPath $path).Hash -ne $before) { throw 'Monitoring must not write state.' }
         $plan.SchemaVersion = 5
         $plan | Add-Member -NotePropertyName JoinMode -NotePropertyValue 'Workgroup'

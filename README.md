@@ -20,6 +20,7 @@ The project provides prerequisite checks, product installation and configuration
 - Select release-specific DevOps patches from the included catalog.
 - Resume the saved installation plan through Task Scheduler after required reboots.
 - Monitor setup through the desktop UI or a read-only PowerShell dashboard.
+- Check readiness without installing, then use the UI completion dashboard for component links and explicit current-health checks.
 - Export a local diagnostic report with best-effort redaction and an editable preview before saving.
 - Optionally capture test email locally on supported operating systems.
 
