@@ -64,6 +64,17 @@ remain failures. The standalone script still returns a nonzero exit code for
 unavailable links. This workflow does not gate the build/release workflow;
 branch protection can independently require its check.
 
+For same-repository PRs, the existing URL-check workflow updates one bot comment
+with verified/unavailable counts and a link to the run and CSV artifact.
+It reports incomplete checks explicitly rather than claiming all links passed,
+and ignores closed PRs or results for a previous PR head. No separate reporting
+workflow is used. The URL-check job requests PR-comment permission, so only
+trusted collaborators should have repository write access.
+Fork PRs skip commenting and retain read-only tokens, warnings, the job summary,
+and CSV report through **Details**. No `pull_request_target` workflow or
+write-enabled secret is used. If repository policies block commenting on a
+same-repository PR, the error is surfaced and the summary/report remain available.
+
 | CLI version | Azure DevOps Server option | SQL pairing for a fresh local installation | Patch catalog / Latest |
 |---|---|---|---|
 | `2020-RTW` | 2020 RTW (original release) | SQL Server 2019 Developer | 1-3 / 3 |
@@ -286,7 +297,7 @@ The [build and release workflow](.github/workflows/build-release.yml) runs on pu
 ### Documentation and URL-checker fast path
 
 When every changed file ends in `.md` (case-insensitive) or is one of
-`Test-DownloadUrls.ps1`, `Test-DownloadUrls.Offline.ps1`, or
+`Test-DownloadUrls.ps1`, `Test-DownloadUrls.Offline.ps1`,
 `.github/workflows/check-download-urls.yml`, CI still starts and runs
 workflow/PowerShell lint, but skips guest/UI tests, the EXE/ZIP build,
 artifact upload, and release publication. The required **Build and test Windows
