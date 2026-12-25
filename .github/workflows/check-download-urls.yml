@@ -97,11 +97,11 @@ jobs:
               /^\d{1,6}$/.test(process.env.URL_UNAVAILABLE) && total > 0 && unavailable <= total;
             let summary;
             if (process.env.CHECK_STATUS !== 'success' || !validCounts) {
-              summary = '**Download URL check did not complete successfully.** Review the run for checker, test, or report-upload errors.';
+              summary = ':x: **Download URL check did not complete successfully.** Review the run for checker, test, or report-upload errors.';
             } else if (unavailable > 0) {
-              summary = `**Warning: ${unavailable} of ${total} download URLs could not be verified.** This check is non-blocking; inspect the report before relying on these downloads.`;
+              summary = `:warning: **Warning: ${unavailable} of ${total} download URLs could not be verified.** This check is non-blocking; inspect the report before relying on these downloads.`;
             } else {
-              summary = `**All ${total} download URLs verified.** Availability checks do not verify installer hashes or signatures.`;
+              summary = `:white_check_mark: **All ${total} download URLs verified.** Availability checks do not verify installer hashes or signatures.`;
             }
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const body = `${marker}\n### Download URL check\n${summary}\n\n[View check logs and download-url-report CSV artifact](${runUrl})\n\nCommit: \`${pr.head.sha}\``;
