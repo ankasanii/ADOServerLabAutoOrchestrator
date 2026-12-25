@@ -14,6 +14,19 @@ On Windows with .NET Framework 4.x developer/compiler components:
 .\SetupUI\Test-SetupUI.ps1
 ```
 
+After changing the layout, look at it as well as testing it. This saves PNG
+screenshots of the main screens to `SetupUI\dist\screenshots` (ignored by Git):
+
+```powershell
+powershell.exe -NoProfile -STA -File .\SetupUI\Export-SetupUIScreenshots.ps1
+```
+
+It renders the built window off-screen without elevation or installation, using
+made-up sample data. Add `-UseThisPc` to also capture this PC's real read-only
+readiness results; those images include its name and account. Screenshots show
+the window content without the title bar at 100% scaling, and do not include
+open dropdown lists. They do not replace testing on a real VM.
+
 For full validation, run tests in Windows PowerShell 5.1 with `-STA`, matching
 the EXE's .NET Framework runtime. The live bridge/timer tests use isolated
 fixtures and never run setup. PowerShell 7 runs the compatible checks but
@@ -39,6 +52,68 @@ ZIP** into a trusted, administrator-controlled folder on the target supported Wi
 then double-click `AdoServerLabAutoOrchestrator.exe`. Keep `SetupBridge.ps1` and `GuestSetup` beside
 the EXE. No separate modern .NET runtime is required; it uses Windows' .NET
 Framework and Windows PowerShell 5.1.
+
+### Readiness and completion dashboard
+
+The light Azure-style UI uses blue accents and white cards. Check results are
+compact expandable rows, problems first: each has a check name and an explicit
+status badge. Rows that did not pass also show a one-line reason and **How to
+fix** without expanding; the full technical text is under expand. Website
+connectivity is a single **Internet access** row. A busy bar shows while a check
+runs, and **Start installation** lists what is still needed next to it. During
+setup the **Progress** tab lists each step as done, in progress, restarting,
+failed or waiting. Green passed, amber
+warnings/untested, and red failed badges do not replace the text labels.
+High-contrast mode keeps the default Windows control styles and colors.
+
+The window has two columns: every setup field on the left (Version through SQL
+instance and the OS check), and **Readiness**, **Progress**, and **Results** tabs
+on the right. It targets 960 x 720 DIPs, with an 880 x 600 minimum reduced only
+when the Windows work area is smaller. At the default size no setup field needs
+scrolling; at smaller sizes the left column scrolls.
+
+The main action buttons and short lab/reboot/no-backup safety summary stay fixed
+below both columns. A blocking problem appears there as a short line with
+**Show details**; the full text is under **Important notices (count)**, which is
+collapsed by default. Saved/monitoring errors are displayed separately.
+Readiness/health actions select their report tab; completion selects Results.
+Routine refresh preserves your selected tab.
+
+When no listed release supports the current OS, **25H2** is preselected and
+marked unsupported.
+
+Fresh setup shows **Check readiness** and **Start installation**; a saved
+unfinished setup shows **Resume saved setup**, while completion hides the
+fresh-install controls and license checkbox. **Refresh** lives in Progress;
+**Export diagnostics** and **Help / licenses** are secondary header actions.
+Fields have associated labels for keyboard/screen-reader access. Use Tab /
+Shift+Tab to move between controls, Alt+K for readiness, Alt+W for blocker
+details, Alt+R for refresh, Alt+E for diagnostics, and Alt+L for health.
+Installation still requires the existing explicit confirmation; it is not an
+Enter-key default action.
+
+Select **Check readiness** before starting setup for a read-only report of the
+selected options/account, OS, membership/DNS, disk capacity, existing
+installations, and candidate TCP ports. Three bounded HTTPS HEAD probes check
+Microsoft redirect/GitHub endpoint connectivity, not individual installer
+availability, hashes, signatures or bootstrapper dependencies. Network failures
+are reported explicitly; they do not prove a download has been removed.
+
+Readiness does not install anything or save/reserve the proposed ports. It does
+not verify your password or password-logon permission. Results are informational,
+changing options invalidates the displayed report, and installation still runs
+its normal prerequisite checks. The disk check recommends at least 35 GB free
+on C:; allow extra space for retained downloads and projects.
+
+After a saved setup completes, the **Completion dashboard** provides **Open Azure
+DevOps**, **Open mail capture** (only for selected components), and **Check
+health**. Health checks read the current SQL service/version, SSMS installation,
+DevOps installed version/authenticated projects API, selected patch marker and
+SMTP message API as applicable. They do not send email, repair services or
+change saved setup. A patch marker is not an independent installed-file audit.
+Actual DevOps notification delivery remains **NOT TESTED**. Search/manual patch
+actions still require review of the release-specific setup guide. Automatic
+monitoring does not run these live health checks.
 
 ### Export diagnostics
 
