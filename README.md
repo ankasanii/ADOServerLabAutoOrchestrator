@@ -173,6 +173,10 @@ SMTP server, port, and sender address but does not explicitly set an SMTP
 authentication account or password; generated authentication defaults are left
 unchanged.
 
+Fresh local mail capture uses pinned **smtp4dev 3.21.0** with its verified
+SHA-256 digest. Existing installations are retained; setup does not dynamically
+fetch the newest release or automatically upgrade capture on resume.
+
 For example, launching as `VMNAME\labadmin` runs installation and reboot/resume
 under that account, while the SQL services use their separate built-in virtual
 accounts. Windows Task Scheduler stores the resume credential; the password is
