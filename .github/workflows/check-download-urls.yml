@@ -29,6 +29,9 @@ jobs:
     name: Verify configured installer links
     runs-on: windows-2022
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
     defaults:
       run:
         shell: powershell
@@ -42,13 +45,22 @@ jobs:
         run: .\Test-DownloadUrls.Offline.ps1
 
       - name: Check download URLs online
+        id: urls
         run: |
           powershell.exe -NoProfile -NonInteractive -File .\Test-DownloadUrls.ps1 -ReportPath .\download-links.csv
           $checkExitCode = $LASTEXITCODE
-          if ($checkExitCode -eq 1) {
-            Write-Host '::warning::Some download URLs are unavailable. Review the download-url-report CSV artifact and check logs.'
-            'Warning: some download URLs are unavailable. See the download-url-report CSV artifact for details.' |
-              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          if ($checkExitCode -in @(0, 1)) {
+            $results = @(Import-Csv -LiteralPath .\download-links.csv)
+            $unavailable = @($results | Where-Object Result -eq 'FAIL').Count
+            $total = $results.Count
+            if ($total -eq 0 -or ($checkExitCode -eq 0 -and $unavailable -ne 0) -or
+                ($checkExitCode -eq 1 -and $unavailable -eq 0)) { throw 'URL report does not match the checker result.' }
+            $summary = "Download URL check: $unavailable unavailable of $total checked. Review the download-url-report CSV artifact for details."
+            $level = if ($unavailable -gt 0) { 'warning' } else { 'notice' }
+            Write-Host "::${level}::$summary"
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            "total=$total" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            "unavailable=$unavailable" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           }
           elseif ($checkExitCode -ne 0) { throw "Download URL checker failed to execute correctly (exit $checkExitCode)." }
           exit 0
@@ -61,3 +73,45 @@ jobs:
           path: download-links.csv
           if-no-files-found: error
           retention-days: 14
+
+      - name: Update PR URL-check summary
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          URL_TOTAL: ${{ steps.urls.outputs.total }}
+          URL_UNAVAILABLE: ${{ steps.urls.outputs.unavailable }}
+          CHECK_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.payload.pull_request.number;
+            const marker = '<!-- download-url-check-summary -->';
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            if (pr.state !== 'open' || pr.head.sha !== context.payload.pull_request.head.sha) {
+              core.info('Skipping URL report for a closed PR or an older commit.');
+              return;
+            }
+            const total = Number(process.env.URL_TOTAL);
+            const unavailable = Number(process.env.URL_UNAVAILABLE);
+            const validCounts = /^\d{1,6}$/.test(process.env.URL_TOTAL) &&
+              /^\d{1,6}$/.test(process.env.URL_UNAVAILABLE) && total > 0 && unavailable <= total;
+            let summary;
+            if (process.env.CHECK_STATUS !== 'success' || !validCounts) {
+              summary = ':x: **Download URL check did not complete successfully.** Review the run for checker, test, or report-upload errors.';
+            } else if (unavailable > 0) {
+              summary = `:warning: **Warning: ${unavailable} of ${total} download URLs could not be verified.** This check is non-blocking; inspect the report before relying on these downloads.`;
+            } else {
+              summary = `:white_check_mark: **All ${total} download URLs verified.** Availability checks do not verify installer hashes or signatures.`;
+            }
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = `${marker}\n### Download URL check\n${summary}\n\n[View check logs and download-url-report CSV artifact](${runUrl})\n\nCommit: \`${pr.head.sha}\``;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: number, per_page: 100
+            });
+            const existing = comments.find(comment =>
+              comment.user.login === 'github-actions[bot]' && comment.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            }
