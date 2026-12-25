@@ -76,7 +76,7 @@ branch protection can independently require its check.
 | `2022.0.1` | 2022.0.1 (serviced base release) | SQL Server 2022 Developer | 1-5 / 5 |
 | `2022.1` | 2022 Update 1 | SQL Server 2022 Developer | 1-4 / 4 |
 | `2022` | 2022 Update 2 | SQL Server 2022 Developer | 1-12 / 12 |
-| `25H2` | 25H2 | SQL Server 2025 Enterprise Developer | 1-9 / 9 |
+| `25H2` | 25H2 | SQL Server 2025 Enterprise Developer | 1-10 / 10 |
 | `26H2-RC` | 26H2 RC, opt-in preview | SQL Server 2025 Enterprise Developer | None / Skip |
 
 Catalog coverage was checked against Microsoft's

@@ -113,7 +113,7 @@ function Get-SetupRelease {
                 SqlUrl = 'https://go.microsoft.com/fwlink/?linkid=2344711'
                 SqlIsoUrl = ''
                 DevOpsUrl = 'https://go.microsoft.com/fwlink/?LinkId=2330549'
-                LatestPatchNumber = '9'
+                LatestPatchNumber = '10'
             }
         }
         '26H2-RC' {
@@ -324,6 +324,7 @@ function Get-SetupPatchCatalog {
 7 38C21ED67BB4D5B45E666142C50025E6DBC3DB1940E63F1EC5BC0F2884DF2A47
 8 3072F2B81E7FD57D80D52B23AF8FF08B16CE562DC28CCB724BDE4B7728A2A01F
 9 8860146214BEC8D3BA685F79058EC88B735E4858569FE35477AC364CCFFFF875
+10 CC8B5B9A8C44A00064FE356C5353F452A95EF7E6540175A31AA8F7A09AA7C723
 '@
     }
     foreach ($line in ($hashes -split '\r?\n')) {
@@ -394,6 +395,9 @@ function Get-SetupPatchCatalog {
             if ($number -eq '2') { $notes += ' Known Proxy Server regression; fixed in Patch 3.' }
         }
         elseif ($number -eq '2') { $notes = 'Fix included in March 13, 2026 republished fresh media.' }
+        elseif ($Version -eq '25H2' -and $number -eq '10') {
+            $notes = 'Security fixes and Search updates (December 8, 2026). If Search is installed, reconfigure it to enable authentication; reindex existing content for the Code Search fixes. These Search steps are NOT performed/verified by this tool, which does not configure Search. See https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevopsserver#azure-devops-server-patch-10-release-date-december-8-2026'
+        }
         [pscustomobject]@{ Number = $number; Url = $url; Hash = $parts[1]; Notes = $notes; Installable = $installable }
     }
 }
