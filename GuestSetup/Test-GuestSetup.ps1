@@ -849,6 +849,16 @@ function Test-GuestSetupOffline {
             foreach ($version in @('2020', '2022.1', '2022', '25H2')) {
                 $catalog = @(Get-SetupPatchCatalog -Version $version)
                 $latest = (Get-SetupRelease -Version $version).LatestPatchNumber
+                if ($version -eq '25H2') {
+                    $patch10 = @($catalog | Where-Object Number -eq '10')
+                    if ($latest -ne '10' -or $patch10.Count -ne 1 -or
+                        $patch10[0].Url -ne 'https://aka.ms/devopsserverpatch10' -or
+                        $patch10[0].Hash -ne 'CC8B5B9A8C44A00064FE356C5353F452A95EF7E6540175A31AA8F7A09AA7C723' -or
+                        -not $patch10[0].Installable -or
+                        $patch10[0].Notes -notlike '*reconfigure*authentication*reindex*NOT performed/verified*') {
+                        throw '25H2 Latest must select published Patch 10 with its exact URL/hash and conditional Search follow-up warning.'
+                    }
+                }
                 if ($catalog.Count -ne [int]$latest -or ($catalog.Number | Select-Object -Unique).Count -ne $catalog.Count) {
                     throw 'Patch catalog must contain every released number exactly once.'
                 }

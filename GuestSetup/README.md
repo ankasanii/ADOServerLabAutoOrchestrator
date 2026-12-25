@@ -322,7 +322,7 @@ to skip the prompt; the same-account SID check still applies.
 | `2022.0.1` | Serviced base DevOps Server 2022.0.1; SQL Server 2022 Developer (16.x); executable patches 1-5, Latest = 5. |
 | `2022.1` | DevOps Server 2022 Update 1; SQL Server 2022 Developer (16.x); optional Patch 1-4, Latest = 4. Windows Server 2022 or supported Windows 11 24H2; older lab release. |
 | `2022` | DevOps Server 2022.2; SQL Server 2022 Developer (16.x); optional Patch 1-12, Latest = 12. |
-| `25H2` | DevOps Server 25H2 GA; SQL Server 2025 Enterprise Developer (17.x); optional Patch 1-9, Latest = 9. |
+| `25H2` | DevOps Server 25H2 GA; SQL Server 2025 Enterprise Developer (17.x); optional Patch 1-10, Latest = 10. |
 | `Both` | SQL if absent, DevOps, optional SMTP, TFS configuration, optional selected patch, SSMS, verification. |
 | `SqlOnly` | SQL if absent, SSMS, verification; no DevOps/SMTP. |
 | `DevOpsOnly` | Existing supported local SQL; DevOps, optional SMTP, configuration, optional selected patch, verification; no SSMS. |
@@ -478,11 +478,19 @@ are recorded, not ignored. This workflow does not reproduce older base media.
 The catalog flags the 2022.2 Patch 3 re-release, Patch 4/5 CDN prerequisites and
 Patch 6 known-issue warning.
 
+25H2 **Patch 10 (December 8, 2026)** includes security and Search fixes. If
+Search is installed, reconfigure it after patching to enable authentication;
+existing indexed content needs reindexing for the Code Search fixes. This tool
+does not configure Search or perform/verify those follow-up steps. See the
+[Patch 10 instructions](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevopsserver#azure-devops-server-patch-10-release-date-december-8-2026).
+Existing saved patch selections, including Patch 9, remain unchanged on resume.
+
 Sources: [2022.2 release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2022u2)
 and [25H2 release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevopsserver).
 Hashes are pinned alongside URLs in [Get-SetupPatchCatalog](Setup-Releases.psm1).
 The unpublished 2022.2 Patch 1 hash was computed from the official download after
-validating its Microsoft Authenticode signature. Catalog snapshot: November 2026;
+validating its Microsoft Authenticode signature. 25H2 Patch 10 uses Microsoft's
+published SHA-256 hash; its catalog was updated December 25, 2026.
 Latest means latest **in this catalog**, not a live web lookup.
 
 For 2020.1.2, [Microsoft's release notes](https://learn.microsoft.com/en-us/azure/devops/server/release-notes/azuredevops2020u1)
