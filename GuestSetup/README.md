@@ -91,7 +91,7 @@ firewall and original-account/password requirements are unchanged.
 Windows 10 uses the Microsoft-signed **SSMS 20.2.1** installer (build 20.2.37.0),
 not the current SSMS 22. Its legacy installer switches and installed version
 are verified separately; other SSMS versions are not removed. Local SMTP capture
-is **not offered on Windows 10**: the pinned smtp4dev 3.15.0 uses .NET 10, whose
+is **not offered on Windows 10**: the pinned smtp4dev 3.21.0 uses .NET 10, whose
 OS matrix does not cover every documented Windows 10 lab version. The UI shows
 None and disables capture; the CLI defaults to None and rejects explicit
 `-Email Capture` rather than silently accepting it. Configure external test
@@ -326,8 +326,17 @@ to skip the prompt; the same-account SID check still applies.
 | `Both` | SQL if absent, DevOps, optional SMTP, TFS configuration, optional selected patch, SSMS, verification. |
 | `SqlOnly` | SQL if absent, SSMS, verification; no DevOps/SMTP. |
 | `DevOpsOnly` | Existing supported local SQL; DevOps, optional SMTP, configuration, optional selected patch, verification; no SSMS. |
-| `Capture` | Loopback-only smtp4dev; no real email relay. |
+| `Capture` | Pinned smtp4dev 3.21.0, loopback-only; no real email relay. |
 | `None` | DevOps email notifications disabled. |
+
+Fresh SMTP capture installs use the official **smtp4dev 3.21.0 Windows x64 server**
+archive with a pinned SHA-256 digest, running `smtp4dev.exe`. This release was
+smoke-tested with the installer settings: local SMTP capture, web UI readiness,
+loopback-only listeners, and captured-message persistence across restart.
+It includes .NET 10; no separate runtime installation is needed.
+There is no dynamic Latest option or release lookup during setup. Existing
+capture executables, including older `Rnwood.Smtp4dev.exe` installations, are
+retained on resume rather than automatically upgraded.
 
 ## Optional DevOps patches
 

@@ -497,13 +497,17 @@ function Install-GuestSsms {
 function Install-GuestSmtp {
     param([string]$Work, [psobject]$Plan)
     $path = Join-Path $Work 'smtp4dev'
+    $exe = Join-Path $path 'smtp4dev.exe'
+    $legacyExe = Join-Path $path 'Rnwood.Smtp4dev.exe'
+    if (-not (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $legacyExe)) { $exe = $legacyExe }
     $ports = Get-SetupPorts -Plan $Plan
-    Assert-SetupPortsAvailable -Plan $Plan -Names @('Smtp', 'MailUi') -AllowedProcessPath "$path\Rnwood.Smtp4dev.exe"
-    if (-not (Test-Path "$path\Rnwood.Smtp4dev.exe")) {
+    Assert-SetupPortsAvailable -Plan $Plan -Names @('Smtp', 'MailUi') -AllowedProcessPath $exe
+    if (-not (Test-Path -LiteralPath $exe)) {
         $zip = Join-Path $Work 'smtp4dev.zip'
-        Get-SetupDownload -Url 'https://github.com/rnwood/smtp4dev/releases/download/3.15.0/Rnwood.Smtp4dev-win-x64-3.15.0.zip' `
-            -Path $zip -Hash '9ed061316772445d54f09b4bd69b97dc79e830312c8f32a8c1717c24fd7068dc'
+        Get-SetupDownload -Url 'https://github.com/smtp4dev/smtp4dev/releases/download/3.21.0/Rnwood.Smtp4dev-win-x64-3.21.0.zip' `
+            -Path $zip -Hash '3a7d79dc0789cd1baf24f5552e684a33f9a62302d8ac3f320d4a91199f2ccdd7'
         Expand-Archive -LiteralPath $zip -DestinationPath $path -Force
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'smtp4dev archive is missing smtp4dev.exe.' }
     }
     @{
         ServerOptions = @{
@@ -513,7 +517,7 @@ function Install-GuestSmtp {
         }
         RelayOptions = @{ SmtpServer = ''; AutomaticEmails = @(); AutomaticRelayExpression = '' }
     } | ConvertTo-Json -Depth 5 | Set-Content "$path\appsettings.json" -Encoding UTF8
-    $action = New-ScheduledTaskAction -Execute "$path\Rnwood.Smtp4dev.exe" -WorkingDirectory $path
+    $action = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $path
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $taskSettings = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
@@ -521,7 +525,7 @@ function Install-GuestSmtp {
         -Principal $principal -Settings $taskSettings -Force | Out-Null
     if (-not (Get-NetFirewallRule -Name 'AdoServerLabAutoOrchestrator-NoRelay' -ErrorAction SilentlyContinue)) {
         New-NetFirewallRule -Name 'AdoServerLabAutoOrchestrator-NoRelay' -DisplayName 'Block lab SMTP relay to Internet' `
-            -Direction Outbound -Program "$path\Rnwood.Smtp4dev.exe" -RemoteAddress Internet -Action Block | Out-Null
+            -Direction Outbound -Program $exe -RemoteAddress Internet -Action Block | Out-Null
     }
     Start-ScheduledTask -TaskName 'AdoServerLabAutoOrchestrator-SmtpCapture'
 }

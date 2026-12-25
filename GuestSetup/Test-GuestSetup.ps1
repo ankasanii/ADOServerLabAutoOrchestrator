@@ -1252,9 +1252,12 @@ function Test-GuestSetupOffline {
         $work = Join-Path $env:TEMP ('AdoServerLabAutoOrchestratorMediaTest-' + [guid]::NewGuid().ToString('N'))
         $smtpFolder = Join-Path $work 'smtp4dev'
         $zip = Join-Path $work 'smtp4dev.zip'
-        $sourceExe = Join-Path $work 'Rnwood.Smtp4dev.exe'
+        $sourceExe = Join-Path $work 'smtp4dev.exe'
+        $smtpExe = Join-Path $smtpFolder 'smtp4dev.exe'
+        $legacySmtpExe = Join-Path $smtpFolder 'Rnwood.Smtp4dev.exe'
+        $smtpCalls = @{ Downloads = 0; Action = ''; FirewallProgram = ''; AllowedProcessPath = '' }
         $isoFiles = @('2019', '2022', '2025') | ForEach-Object { Join-Path $work "SQLServer$_.iso" }
-        $files = @($isoFiles) + @($zip, $sourceExe, (Join-Path $smtpFolder 'Rnwood.Smtp4dev.exe'), (Join-Path $smtpFolder 'appsettings.json'))
+        $files = @($isoFiles) + @($zip, $sourceExe, $smtpExe, $legacySmtpExe, (Join-Path $smtpFolder 'appsettings.json'))
         $trace = New-Object 'System.Collections.Generic.List[string]'
         function Get-Service { param($Name) return $null }
         function Get-PSDrive { param($Name) return [pscustomobject]@{ Free = 100GB } }
@@ -1263,7 +1266,7 @@ function Test-GuestSetupOffline {
         function Get-Volume { return [pscustomobject]@{ DriveLetter = 'Z' } }
         function Assert-MicrosoftSignature { param($Path) }
         function Write-SetupProgress { param($Message, $Work) }
-        function Assert-SetupPortsAvailable { param($Plan, $Names, $AllowedProcessPath) }
+        function Assert-SetupPortsAvailable { param($Plan, $Names, $AllowedProcessPath) $smtpCalls.AllowedProcessPath = $AllowedProcessPath }
         function Dismount-DiskImage {
             param($ImagePath)
             if ($ImagePath -ne $iso) { throw 'SQL must unmount only its own ISO.' }
@@ -1278,13 +1281,19 @@ function Test-GuestSetupOffline {
         function Get-SetupDownload {
             param($Url, $Path, $Hash)
             if ($Path -ne $zip) { throw 'SMTP media retention test must not download other media.' }
+            if ($Url -ne 'https://github.com/smtp4dev/smtp4dev/releases/download/3.21.0/Rnwood.Smtp4dev-win-x64-3.21.0.zip' -or
+                $Hash -ne '3a7d79dc0789cd1baf24f5552e684a33f9a62302d8ac3f320d4a91199f2ccdd7') {
+                throw 'SMTP extraction must download the verified 3.21.0 server archive with its official digest.'
+            }
+            $smtpCalls.Downloads++
         }
-        function New-ScheduledTaskAction { return [pscustomobject]@{ Mock = 'Action' } }
+        function New-ScheduledTaskAction { param($Execute) $smtpCalls.Action = $Execute; return [pscustomobject]@{ Mock = 'Action' } }
         function New-ScheduledTaskTrigger { return [pscustomobject]@{ Mock = 'Trigger' } }
         function New-ScheduledTaskPrincipal { return [pscustomobject]@{ Mock = 'Principal' } }
         function New-ScheduledTaskSettingsSet { return [pscustomobject]@{ Mock = 'Settings' } }
         function Register-ScheduledTask { $trace.Add('RegisterCapture') }
-        function Get-NetFirewallRule { return [pscustomobject]@{ Mock = 'ExistingFirewallRule' } }
+        function Get-NetFirewallRule { return $null }
+        function New-NetFirewallRule { param($Program) $smtpCalls.FirewallProgram = $Program }
         function Start-ScheduledTask { $trace.Add('StartCapture') }
         New-Item -ItemType Directory -Path $work | Out-Null
         try {
@@ -1320,9 +1329,25 @@ function Test-GuestSetupOffline {
                 throw 'SMTP capture and UI must use the persisted alternate ports.'
             }
             if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $zipHash -or
-                -not (Test-Path -LiteralPath (Join-Path $smtpFolder 'Rnwood.Smtp4dev.exe')) -or
+                -not (Test-Path -LiteralPath $smtpExe) -or
                 ($trace -join ',') -ne 'RegisterCapture,StartCapture') {
                 throw 'SMTP extraction must retain the unchanged ZIP and continue capture configuration.'
+            }
+            if ($smtpCalls.Action -ne $smtpExe -or $smtpCalls.FirewallProgram -ne $smtpExe -or
+                $smtpCalls.AllowedProcessPath -ne $smtpExe -or $smtpCalls.Downloads -ne 1) {
+                throw 'The SMTP startup action, relay firewall block and port checks must use the real 3.21.0 executable.'
+            }
+            $smtpPlan = [pscustomobject]@{
+                SchemaVersion = 4; Ports = [pscustomobject]@{ Https = 8443; Ssh = 2223; Smtp = 2525; MailUi = 5001 }
+            }
+            Install-GuestSmtp -Work $work -Plan $smtpPlan
+            if ($smtpCalls.Downloads -ne 1 -or $smtpCalls.Action -ne $smtpExe) { throw 'Resume must reuse the existing new SMTP executable.' }
+            Remove-Item -LiteralPath $smtpExe
+            'existing legacy SMTP fixture; never execute' | Set-Content -LiteralPath $legacySmtpExe -Encoding ASCII
+            Install-GuestSmtp -Work $work -Plan $smtpPlan
+            if ($smtpCalls.Downloads -ne 1 -or $smtpCalls.Action -ne $legacySmtpExe -or
+                $smtpCalls.FirewallProgram -ne $legacySmtpExe -or $smtpCalls.AllowedProcessPath -ne $legacySmtpExe) {
+                throw 'Existing legacy SMTP installations must be retained without an automatic upgrade and use consistent executable paths.'
             }
         }
         finally {
